@@ -1,0 +1,77 @@
+# Three jobs check the green state. Two run the make targets a developer runs;
+# the third pins the toolchain the manifest promises. Everything CI-specific —
+# the lockfile guard, the MSRV toolchain — lives here rather than in the
+# Makefile, which stays the plain list of local commands.
+#
+# Every action is pinned to a full-length commit SHA: the org rejects a tag
+# reference outright, and the run fails before a single step executes.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  # The dev profile's split-debuginfo is for the local rebuild loop; a CI job
+  # builds once and throws the machine away.
+  CARGO_INCREMENTAL: 0
+  RUST_BACKTRACE: 1
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      # The default profile carries clippy and rustfmt, which `make lint` needs.
+      - run: rustup toolchain install stable --profile default --no-self-update
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+      # A run whose lockfile has drifted is not the run the author tested, so
+      # this fails instead of resolving past it. --locked errors when it would
+      # rewrite Cargo.lock, which is the whole check.
+      - run: cargo metadata --locked --format-version 1 > /dev/null
+      - run: make lint
+
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - run: rustup toolchain install stable --profile minimal --no-self-update
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+      # test-all, not test: the runner has a docker daemon, so the container-gated
+      # Redis fixture runs here even though it is #[ignore]d locally.
+      - run: make test-all
+
+  msrv:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      # `rust-version` is a promise to a consumer pinned there, and this is the
+      # only thing that checks it. Read from the manifest so the number lives in
+      # one place.
+      - run: |
+          msrv="$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)"
+          echo "checking MSRV $msrv"
+          rustup toolchain install "$msrv" --profile minimal --no-self-update
+          rustup default "$msrv"
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+      # Three declared floors, three checks, each reading its number from the
+      # manifest that declares it. A crate is only checked on its own floor:
+      # `marinade-litesvm` is above the workspace's, the two zero-dependency
+      # crates are below it.
+      - run: cargo check --workspace --exclude marinade-litesvm --all-targets --all-features --locked
+      - run: |
+          floor="$(sed -n 's/^rust-version = "\(.*\)"/\1/p' marinade-litesvm/Cargo.toml)"
+          echo "checking marinade-litesvm on $floor"
+          rustup toolchain install "$floor" --profile minimal --no-self-update
+          cargo +"$floor" check -p marinade-litesvm --all-targets --all-features --locked
+      - run: |
+          floor="$(sed -n 's/^rust-version = "\(.*\)"/\1/p' marinade-utils/Cargo.toml)"
+          echo "checking the zero-dependency crates on $floor"
+          rustup toolchain install "$floor" --profile minimal --no-self-update
+          cargo +"$floor" check -p marinade-utils -p marinade-solana-utils --all-features --locked

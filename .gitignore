@@ -1,0 +1,21 @@
+target/
+dist/
+node_modules/
+
+.vscode/
+.idea/
+
+samples/
+cluster.log
+
+.claude/tmp/
+
+# Ephemeral working artifacts — kept local, never committed. The code and the
+# READMEs are the documentation; design scratch does not ship.
+.ship/
+.diary/
+specs/
+BUGS.md
+
+*~
+\#*

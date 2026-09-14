@@ -1,0 +1,28 @@
+[package]
+name = "marinade-db"
+version = "0.1.0"
+description = "The Postgres seam: TLS connect, spawn the driver task, hand both back"
+edition.workspace = true
+rust-version.workspace = true
+license-file = "LICENSE"
+publish.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["marinade", "postgres", "postgresql", "tls", "tokio-postgres"]
+categories = ["database"]
+
+[lints]
+workspace = true
+
+# This crate exists so that `openssl` and its build-time C toolchain appear in
+# exactly the consumers that talk to Postgres, and nowhere else.
+[dependencies]
+anyhow = "1.0"
+openssl = "0.10"
+postgres-openssl = "0.5"
+tokio = { version = "1", features = ["rt"] }
+tokio-postgres = "0.7"
+
+[dev-dependencies]
+tempfile = "3.24"
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }

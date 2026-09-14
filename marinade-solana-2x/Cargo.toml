@@ -1,0 +1,29 @@
+[package]
+name = "marinade-solana-2x"
+version = "0.1.0"
+description = "Solana RPC surface for the 2.x band: stake-account authority filters"
+edition.workspace = true
+rust-version.workspace = true
+license-file = "LICENSE"
+publish.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["marinade", "solana", "stake", "rpc", "filters"]
+categories = ["cryptography::cryptocurrencies"]
+
+[lints]
+workspace = true
+
+# The band split is mandatory — one crate cannot depend on both solana majors —
+# and a consumer may depend on both this crate and marinade-solana-3x at once.
+#
+# `solana-rpc-client-api` rather than `solana-client`: it is the crate that
+# defines these types, `solana_client::rpc_filter` is a re-export of it, and
+# donors already import it under both spellings.
+[dependencies]
+marinade-solana-utils = { version = "0.1.0", path = "../marinade-solana-utils" }
+solana-pubkey = "2"
+solana-rpc-client-api = "2.2"
+
+[dev-dependencies]
+serde_json = "1.0"

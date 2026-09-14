@@ -1,0 +1,26 @@
+[package]
+name = "marinade-bigquery"
+version = "0.1.0"
+description = "The BigQuery read seam: run a query to genuine completion — paginated, completion-polled, row-count-verified"
+edition.workspace = true
+rust-version.workspace = true
+license-file = "LICENSE"
+publish.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["marinade", "bigquery", "gcp", "pagination"]
+categories = ["database", "api-bindings"]
+
+[lints]
+workspace = true
+
+# `gcp-bigquery-client` is re-exported at the crate root, so its version is the
+# band a consumer aligns to — reach it through `marinade_bigquery::gcp_bigquery_client`
+# rather than pinning a second copy that can drift.
+[dependencies]
+anyhow = "1.0"
+gcp-bigquery-client = "0.28.0"
+tracing = "0.1"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }

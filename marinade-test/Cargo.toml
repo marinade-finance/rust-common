@@ -1,0 +1,33 @@
+[package]
+name = "marinade-test"
+version = "0.1.0"
+description = "Throwaway containers for Marinade integration tests; take it as a dev-dependency only"
+edition.workspace = true
+rust-version.workspace = true
+license-file = "LICENSE"
+publish.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["marinade", "testing", "testcontainers", "redis", "integration"]
+categories = ["development-tools::testing"]
+
+[lints]
+workspace = true
+
+# Take this as a dev-dependency only: nothing here belongs in a shipped binary.
+[dependencies]
+testcontainers = "0.27"
+testcontainers-modules = { version = "0.15", features = ["redis"] }
+tokio = { version = "1", features = ["process", "time"] }
+
+# `net` and `io-util` are the test's own: it speaks Redis to the container it
+# started, because a URL that only looks right is not a reachable server.
+[dev-dependencies]
+tokio = { version = "1", features = [
+    "io-util",
+    "macros",
+    "net",
+    "process",
+    "rt-multi-thread",
+    "time",
+] }

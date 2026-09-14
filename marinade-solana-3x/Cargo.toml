@@ -1,0 +1,64 @@
+[package]
+name = "marinade-solana-3x"
+version = "0.1.0"
+description = "Solana RPC surface for the 3.x band: stake-account authority filters, RPC retry, call timing and a read-through TTL cache"
+edition.workspace = true
+rust-version.workspace = true
+license-file = "LICENSE"
+publish.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["marinade", "solana", "rpc", "retry", "cache"]
+categories = ["cryptography::cryptocurrencies"]
+
+# Render the `rpc`-gated modules on docs.rs.
+[package.metadata.docs.rs]
+all-features = true
+
+[lints]
+workspace = true
+
+# `rpc` is not a default feature on purpose: `filters` and `retry` name only
+# types from `solana-rpc-client-api`, so a consumer that wants them does not pay
+# for `solana-rpc-client` and its reqwest/tokio tree. `timing` and `cache` wrap a
+# live client and cannot avoid it.
+[features]
+rpc = [
+    "dep:async-trait",
+    "dep:moka",
+    "dep:serde_json",
+    "dep:solana-account",
+    "dep:solana-epoch-info",
+    "dep:solana-rpc-client",
+]
+
+# The band split is mandatory — one crate cannot depend on both solana majors —
+# and a consumer may depend on both this crate and marinade-solana-2x at once.
+#
+# `solana-rpc-client-api` rather than `solana-client`: it is the crate that
+# defines these types, `solana_client::{rpc_filter, client_error}` are re-exports
+# of it, and donors already import it under both spellings.
+[dependencies]
+marinade-solana-utils = { version = "0.1.0", path = "../marinade-solana-utils" }
+serde = { version = "1.0", features = ["derive"] }
+solana-pubkey = "3"
+solana-rpc-client-api = "3.0"
+tokio-retry = "0.3"
+tracing = "0.1"
+
+async-trait = { version = "0.1", optional = true }
+moka = { version = "0.12", features = ["future"], optional = true }
+serde_json = { version = "1.0", optional = true }
+solana-account = { version = "3", optional = true }
+solana-epoch-info = { version = "3", optional = true }
+# `default-features = false` drops the `spinner` feature and its indicatif
+# dependency; nothing here confirms a transaction with a progress bar.
+solana-rpc-client = { version = "3.1", default-features = false, optional = true }
+
+[dev-dependencies]
+# The leak test wraps the error the way an anyhow-using consumer would.
+anyhow = "1.0"
+futures-util = "0.3"
+serde_json = "1.0"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }
+tracing-subscriber = "0.3"

@@ -1,0 +1,42 @@
+[package]
+name = "marinade-utils"
+version = "0.1.0"
+description = "Marinade's common-common crate: basis-point arithmetic and JSON file IO"
+edition.workspace = true
+# Not the workspace floor: this crate is the one every repo is meant to be able
+# to take, and with no feature enabled it has no dependencies to raise it. 1.85
+# is the edition-2024 floor, which is all its own code needs. The workspace pin
+# is 1.89 because litesvm and the solana 4.x crates demand it, and inheriting
+# that here would lock out exactly the consumers this crate exists for.
+rust-version = "1.85"
+license-file = "LICENSE"
+publish.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["marinade", "solana", "bps", "lamports", "json"]
+categories = ["cryptography::cryptocurrencies", "encoding"]
+
+# Render the feature-gated modules and their intra-doc links on docs.rs.
+[package.metadata.docs.rs]
+all-features = true
+
+[lints]
+workspace = true
+
+# `json` is not a default feature on purpose: with no feature enabled this crate
+# has zero dependencies, which is what lets a repo take it whatever Solana major
+# (or anything else) it is pinned to.
+[features]
+json = ["dep:serde", "dep:serde_json", "dep:thiserror"]
+redact = ["dep:regex", "dep:serde"]
+
+[dependencies]
+regex = { version = "1", optional = true }
+serde = { version = "1.0", optional = true }
+serde_json = { version = "1.0", optional = true }
+thiserror = { version = "2", optional = true }
+
+[dev-dependencies]
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+tempfile = "3.24"

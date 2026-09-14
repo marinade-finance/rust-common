@@ -1,0 +1,54 @@
+[package]
+name = "marinade-litesvm"
+version = "0.1.0"
+description = "litesvm fixtures for Marinade tests: stake accounts, the clock epoch and StakeHistory; take it as a dev-dependency only"
+edition.workspace = true
+# Above the workspace's 1.89, and not by choice: litesvm 0.16 reaches
+# `solana-syscalls` 4.2.2, which uses a standard-library feature that was
+# unstable until 1.93 while declaring no `rust-version` at all. 1.92 fails on it,
+# 1.93 compiles — both checked. A dev-dependency-only crate is the right place
+# for this to land, which is why it is not the workspace floor.
+rust-version = "1.93"
+license-file = "LICENSE"
+publish.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["marinade", "solana", "litesvm", "testing", "stake"]
+categories = ["development-tools::testing"]
+
+[lints]
+workspace = true
+
+# Take this as a dev-dependency only: nothing here belongs in a shipped binary.
+#
+# The SDK generation is litesvm's rather than a choice made here, and it lines up
+# without a conversion layer: litesvm 0.15 takes `solana_address::Address` in its
+# account API, `solana-pubkey` 4.x is a re-export of that crate
+# (`pub use solana_address::Address as Pubkey`), and `solana-stake-interface` 3.1
+# — the version litesvm itself dev-depends on — sits on `solana-pubkey` 4.2. So
+# `Pubkey` and `Address` are one type here and nothing converts between them.
+#
+# The tildes restate litesvm's own requirements (`~2.6.1`, `~3.1.1`). A plain `^`
+# would let a 2.7/3.2 release resolve to a second, incompatible copy of
+# `Address`/`Clock` that litesvm's API would then refuse.
+#
+# litesvm 0.16 is the floor for a reason a consumer feels: it asks for the agave
+# and `solana-transaction-context` 4.2 line, which is what a resolver with no
+# lockfile picks anyway. 0.15.2 asked for `^4.1.1` and read
+# `ExecutionRecord::touched_account_count`, a field 4.2 renamed — so a consumer,
+# whose resolver never sees this repository's `Cargo.lock`, got a litesvm that
+# would not compile.
+[dependencies]
+borsh = "1"
+litesvm = "0.16"
+solana-account = "4.3"
+solana-address = { version = "~2.6.1", features = ["atomic"] }
+solana-clock = { version = "~3.1.1", features = ["sysvar", "wincode"] }
+solana-stake-history = { version = "1.0", features = ["sysvar", "wincode"] }
+solana-stake-interface = { version = "3.1", features = ["borsh"] }
+
+# `marinade-solana-utils` is the crate whose stake offsets `tests/stake_layout.rs`
+# confirms against the real serialized `StakeStateV2` — the one place a green
+# build catches Solana stake layout drift for the whole workspace.
+[dev-dependencies]
+marinade-solana-utils = { version = "0.1.0", path = "../marinade-solana-utils" }

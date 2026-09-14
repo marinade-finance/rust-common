@@ -1,0 +1,64 @@
+[workspace]
+resolver = "3"
+members = [
+    "marinade-utils",
+    "marinade-solana-utils",
+    "marinade-service",
+    "marinade-db",
+    "marinade-bigquery",
+    "marinade-solana-2x",
+    "marinade-solana-3x",
+    "marinade-test",
+    "marinade-litesvm",
+]
+
+[workspace.package]
+edition = "2024"
+# What the resolved tree needs, not what this code writes — edition 2024 alone
+# would be 1.85. Three floors, each verified by compiling on that toolchain
+# rather than by reading a manifest, because a dependency that needs a newer
+# rustc than it declares is a real thing that happens:
+#
+#   * this pin, 1.89, covers eight of the nine crates;
+#   * `marinade-utils` and `marinade-solana-utils` override it downward to 1.85,
+#     the edition floor — they have no dependencies to raise it, and a consumer
+#     on an older toolchain is the reason they exist;
+#   * `marinade-litesvm` overrides it upward, because litesvm's tree does.
+#
+# CI checks all three.
+rust-version = "1.89"
+# Proprietary, all rights reserved. Not open source, not published. Cargo has no
+# `UNLICENSED` token (that is npm-only) and its `license` field takes an SPDX id,
+# which "all rights reserved" is not — so each crate points `license-file` at its
+# own LICENSE, the cargo-documented way to declare a nonstandard license.
+#
+# `publish = false` is the hard guard: `cargo publish` refuses every crate, so a
+# proprietary crate cannot be pushed to crates.io by accident. Consumers pull it
+# as a git dependency instead.
+publish = false
+repository = "https://github.com/marinade-finance/rust-common"
+
+# Strictness lives in the manifest so CI, the git hook and rust-analyzer all read
+# one policy and none of them needs its own -D warnings. `deny`, not `forbid`, so
+# a crate can still carry a local #[allow] with a reason.
+#
+# The precondition is zero warnings. These crates start clean and inherit this
+# from birth; do not paste it into a repo with a backlog, where it turns a to-do
+# list into a broken build.
+[workspace.lints.rust]
+warnings = "deny"
+
+[workspace.lints.clippy]
+all = "deny"
+
+# Compilation flags belong to a profile in this file, never to RUSTFLAGS:
+# RUSTFLAGS leaks into every dependency's compilation and busts cargo's per-unit
+# fingerprint whenever it differs between local and CI.
+#
+# Debug-fission: the linker copies debug info into every relinked binary by
+# default (Linux's "off"). "unpacked" leaves it in place instead, so a touch +
+# rebuild only relinks the changed bytes. No cost on a clean build, no tooling to
+# install, and CI (CARGO_INCREMENTAL=0) never takes this path — it is for the
+# local dev loop.
+[profile.dev]
+split-debuginfo = "unpacked"
