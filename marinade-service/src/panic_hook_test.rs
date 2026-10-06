@@ -1,7 +1,7 @@
 use std::process::Command;
 
-/// Both halves of this file run the *same* test binary again as a child: a
-/// process that exits from a panic hook cannot report its own exit code.
+/// Both halves of this file run the same test binary again as a child, because
+/// a process that exits from a panic hook cannot report its own exit code.
 fn run_child(test_name: &str) -> std::process::Output {
     Command::new(std::env::current_exe().expect("no test binary path"))
         .args(["--exact", test_name, "--nocapture", "--test-threads=1"])
@@ -29,7 +29,7 @@ fn a_panic_exits_the_whole_process_with_code_1() {
     assert!(stderr.contains("worker exploded"), "stderr: {stderr}");
 }
 
-/// The control: without the hook the harness catches the unwind and the process
+/// The control. Without the hook the harness catches the unwind and the process
 /// ends with the default panic code, which is what makes the hook's `exit(1)`
 /// observable at all.
 #[test]
@@ -45,8 +45,8 @@ fn without_the_hook_the_process_does_not_exit_with_code_1() {
     assert_eq!(output.status.code(), Some(101), "stderr: {stderr}");
 }
 
-/// A panic on a spawned thread also takes the process down — the reason the
-/// hook exists, since a panicked worker otherwise leaves the runtime limping
+/// A panic on a spawned thread also takes the process down. That is why the
+/// hook exists: a panicked worker otherwise leaves the runtime limping along
 /// with a dead task.
 #[test]
 fn a_panic_on_another_thread_exits_too() {
@@ -54,7 +54,7 @@ fn a_panic_on_another_thread_exits_too() {
         crate::install_panic_exit_hook();
         let worker = std::thread::spawn(|| panic!("background exploded"));
         let joined = worker.join();
-        // Unreachable: the hook exits from inside the worker thread.
+        // Unreachable, because the hook exits from inside the worker thread.
         std::process::exit(if joined.is_err() { 7 } else { 8 });
     }
 

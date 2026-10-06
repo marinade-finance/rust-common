@@ -1,23 +1,23 @@
-//! Process lifecycle: how a service starts observing, how it ends, behind the
-//! `health` feature whether it says it is healthy, and behind `auth` who may
-//! call its operator surface.
+//! Process lifecycle: how a service starts and how it ends, plus whether it
+//! says it is healthy behind the `health` feature and who may call its operator
+//! surface behind `auth`.
 //!
-//! Everything here is installed once at startup and torn down at exit. Tracing
-//! lives here for that reason and not in a crate of its own: [`TracingGuard`] is
-//! precisely a teardown obligation, the same shape of thing as the panic hook
-//! and [`shutdown_signal`].
+//! Everything here gets installed once at startup and torn down at exit, and
+//! all of it costs a consumer tokio and `tracing`, nothing more. Span export
+//! lives a crate away in `marinade-apm`, because a CLI that came for
+//! [`install_panic_exit_hook`] should not have to resolve that tree. The two
+//! compose through the panic hook chain in either installation order.
 //!
 //! | feature | adds | unlocks |
 //! |---|---|---|
-//! | (default) | tokio, log, the opentelemetry stack | [`setup_apm_tracing`], [`install_panic_exit_hook`], [`shutdown_signal`], [`try_join_spawned!`] |
+//! | (default) | tokio, tracing | [`install_panic_exit_hook`], [`shutdown_signal`], [`try_join_spawned!`] |
 //! | `health` | `dashmap`, `serde` | `health` |
 //! | `auth` | `jsonwebtoken`, `serde` | `auth` |
 //! | `axum` | `axum`, and `auth` | `auth_axum` |
 //!
-//! Serve the registry at `/health/live` and `/health/ready` — the org
+//! Serve the registry at `/health/live` and `/health/ready`, which is the org
 //! convention.
 
-pub mod apm;
 #[cfg(feature = "auth")]
 pub mod auth;
 #[cfg(feature = "axum")]
@@ -28,19 +28,17 @@ pub mod panic_hook;
 pub mod shutdown;
 pub mod tasks;
 
-pub use crate::apm::{TracingGuard, setup_apm_tracing};
 pub use crate::panic_hook::install_panic_exit_hook;
 pub use crate::shutdown::shutdown_signal;
 
 // Re-exported so `try_join_spawned!` can name `tokio` and `anyhow` through
-// `$crate`, making the macro work in a consumer that has neither in scope.
+// `$crate`, which is what makes the macro work in a consumer that has neither
+// in scope.
 #[doc(hidden)]
 pub use anyhow as __anyhow;
 #[doc(hidden)]
 pub use tokio as __tokio;
 
-#[cfg(test)]
-mod apm_test;
 #[cfg(all(test, feature = "axum"))]
 mod auth_axum_test;
 #[cfg(all(test, feature = "auth"))]
@@ -54,8 +52,8 @@ mod shutdown_test;
 #[cfg(test)]
 mod tasks_test;
 
-/// The README's Rust snippets are compiled by `cargo test --doc`, so one a
-/// reader cannot paste fails the build before it reaches them.
+/// `cargo test --doc` compiles the Rust snippets in the README, so a snippet a
+/// reader could not paste fails the build before it reaches them.
 #[cfg(doctest)]
 #[doc = include_str!("../README.md")]
 pub struct ReadmeSnippets;

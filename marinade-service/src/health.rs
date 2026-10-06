@@ -1,9 +1,10 @@
 //! Component health, aggregated into a liveness and a readiness answer.
 //!
-//! Serve them at `/health/live` and `/health/ready` — the org convention — with
-//! `200` from liveness and `200`/`503` from readiness off [`SystemHealth::status`].
-//! There is no router here: the path prefix is the consumer's own namespacing, so
-//! each consumer wires its own two `.route()` calls.
+//! Serve them at `/health/live` and `/health/ready`, which is the org
+//! convention, with `200` from liveness and `200` or `503` from readiness off
+//! [`SystemHealth::status`]. There is no router here, because the path prefix is
+//! the consumer's own namespacing, so each consumer wires its own two `.route()`
+//! calls.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -40,7 +41,7 @@ pub struct SystemHealth {
     pub components: HashMap<String, HealthStatus>,
 }
 
-/// Private, and deliberately not `Serialize`: nothing serializes it, and the
+/// Private, and deliberately not `Serialize`. Nothing serializes it, and the
 /// derive would need serde's `rc` feature for the `Arc`.
 #[derive(Debug, Clone)]
 struct ComponentHealth {
@@ -50,9 +51,11 @@ struct ComponentHealth {
 
 /// Tracks component health as operations succeed and fail.
 ///
-/// The critical-vs-noncritical split is the point: readiness aggregates only the
-/// critical components, so a degraded non-critical dependency does not take the
-/// pod out of rotation, and a broken critical one does.
+/// Splitting components into critical and non-critical is what makes this
+/// useful. Readiness aggregates only the critical ones, so a degraded
+/// non-critical dependency leaves the pod in rotation and a broken critical one
+/// takes it out.
+#[derive(Debug)]
 pub struct HealthRegistry {
     components: DashMap<String, ComponentHealth>,
     start_time: std::time::Instant,
@@ -60,8 +63,8 @@ pub struct HealthRegistry {
 }
 
 impl HealthRegistry {
-    /// Returns `Self`, not `Arc<Self>`: a caller that needs shared ownership adds
-    /// the `Arc` itself.
+    /// It returns `Self` rather than `Arc<Self>`. A caller that needs shared
+    /// ownership adds the `Arc` itself.
     pub fn new(version: String) -> Self {
         Self {
             components: DashMap::new(),
@@ -100,14 +103,14 @@ impl HealthRegistry {
             .unwrap_or(false)
     }
 
-    /// Readiness: only the critical components, and any unhealthy one makes the
-    /// whole answer unhealthy.
+    /// Readiness over the critical components only. One unhealthy component
+    /// makes the whole answer unhealthy.
     ///
-    /// **A registry with no critical component is not ready.** The natural
-    /// wiring serves the probes before it connects anything, so answering
-    /// "healthy" to an empty registry would put a pod with no database and no
-    /// RPC into rotation — and a rolling deploy would then retire the replicas
-    /// that do work.
+    /// A registry with no critical component is not ready. The natural wiring
+    /// serves the probes before it connects anything, so answering "healthy" to
+    /// an empty registry would put a pod with no database and no RPC into
+    /// rotation, and a rolling deploy would then retire the replicas that
+    /// work.
     pub fn get_readiness_health(&self) -> SystemHealth {
         let mut components_health = HashMap::new();
 
@@ -137,8 +140,8 @@ impl HealthRegistry {
         }
     }
 
-    /// Liveness: healthy whenever the process can answer at all, so it carries
-    /// no components.
+    /// Liveness is healthy whenever the process can answer at all, so it
+    /// carries no components.
     pub fn get_liveness_health(&self) -> SystemHealth {
         SystemHealth {
             status: HealthStatus::Healthy,
@@ -150,7 +153,8 @@ impl HealthRegistry {
     }
 
     /// Wall-clock seconds since the unix epoch, for the `timestamp` field. A
-    /// backward clock step (NTP) yields `0` rather than panicking a probe.
+    /// backward clock step, say from NTP, gives `0` rather than panicking a
+    /// probe.
     fn now_secs(&self) -> u64 {
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -158,8 +162,9 @@ impl HealthRegistry {
             .as_secs()
     }
 
-    /// Uptime off a monotonic [`Instant`](std::time::Instant), so a wall-clock
-    /// step never makes this — a request-path call — panic and crash-loop the pod.
+    /// Uptime off a monotonic [`Instant`](std::time::Instant). This is called on
+    /// the request path, so a wall-clock step must never panic here and
+    /// crash-loop the pod.
     fn uptime_secs(&self) -> u64 {
         self.start_time.elapsed().as_secs()
     }
@@ -180,8 +185,8 @@ impl HealthHandle {
         }
     }
 
-    /// **No argument**: the handle already carries the component name and logs
-    /// it here.
+    /// It takes no argument. The handle already carries the component name and
+    /// logs it here.
     pub fn mark_unhealthy(&self) {
         let was_healthy = self.health_flag.swap(false, Ordering::Relaxed);
         if was_healthy {

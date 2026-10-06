@@ -1,14 +1,16 @@
+use anyhow::Result;
+
 use crate::try_join_spawned;
 
-async fn ok_task(value: u32) -> anyhow::Result<u32> {
+async fn ok_task(value: u32) -> Result<u32> {
     Ok(value)
 }
 
-async fn failing_task() -> anyhow::Result<u32> {
+async fn failing_task() -> Result<u32> {
     Err(anyhow::anyhow!("task said no"))
 }
 
-async fn panicking_task() -> anyhow::Result<u32> {
+async fn panicking_task() -> Result<u32> {
     panic!("task exploded");
 }
 
@@ -22,8 +24,8 @@ async fn all_ok_yields_the_tuple_of_values() {
     assert_eq!(joined, (1, 2));
 }
 
-/// The inner layer: the task's own error comes back unwrapped, not as a
-/// `JoinError`-shaped one.
+/// The inner layer. The task's own error comes back unwrapped rather than
+/// shaped like a `JoinError`.
 #[tokio::test]
 async fn a_task_error_is_returned_as_itself() {
     let first = tokio::spawn(ok_task(1));
@@ -34,11 +36,11 @@ async fn a_task_error_is_returned_as_itself() {
     assert_eq!(err.to_string(), "task said no");
 }
 
-/// `to_string()` above survives any conversion, so it cannot tell a forwarded
-/// error from one rebuilt out of its own rendering. This one can: it asserts
-/// the whole chain, so a macro that rendered the error instead of forwarding it
-/// — `anyhow!("{err}")`, or a `to_string()` anywhere on the path — loses the
-/// source and fails here.
+/// The `to_string()` above survives any conversion, so it cannot tell a
+/// forwarded error from one rebuilt out of its own rendering. This one can,
+/// because it asserts the whole chain. A macro that rendered the error instead
+/// of forwarding it, whether through `anyhow!("{err}")` or a `to_string()`
+/// anywhere on the path, loses the source and fails here.
 #[tokio::test]
 async fn a_typed_task_error_keeps_its_source() {
     #[derive(Debug)]
@@ -80,7 +82,7 @@ async fn a_typed_task_error_keeps_its_source() {
     );
 }
 
-/// The outer layer, and the one a bare `tokio::try_join!` cannot reach: a
+/// The outer layer, and the one a bare `tokio::try_join!` cannot reach. A
 /// panicked task arrives as a `JoinError` wrapped around nothing useful, so the
 /// macro labels it.
 #[tokio::test]

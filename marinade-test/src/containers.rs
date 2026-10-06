@@ -8,20 +8,20 @@ use testcontainers_modules::redis::{REDIS_PORT, Redis};
 /// the server version under the tests.
 const REDIS_TAG: &str = "7.4.1";
 
-/// How long one `docker port` / `podman port` call gets. `Command::output`
+/// How long one `docker port` or `podman port` call gets. `Command::output`
 /// waits forever by default, so a wedged container engine would hang the
-/// integration test instead of failing it. The kill on timeout is best effort —
-/// tokio signals the child, reaping is the OS's business.
+/// integration test rather than fail it. Killing on timeout is best effort:
+/// tokio signals the child, and reaping is the OS's business.
 const CLI_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// **The caller must bind the container** for as long as it needs the URL:
-/// dropping the `ContainerAsync` stops it, so `let _ = start_redis().await;`
-/// hands back a URL that already points at nothing.
+/// Bind the container for as long as you need the URL. Dropping the
+/// `ContainerAsync` stops it, so `let _ = start_redis().await;` gives you back
+/// a URL that already points at nothing.
 ///
-/// It panics rather than returning a `Result`: a container that will not start
-/// is a broken test environment, not a condition a test recovers from. The tuple
-/// is returned rather than a fixture struct so the caller owns the handle
-/// directly and decides how long to hold it.
+/// This panics instead of returning a `Result`, because a container that will
+/// not start means a broken test environment rather than something a test
+/// recovers from. It hands back a tuple rather than a fixture struct so the
+/// caller holds the handle itself and decides how long to keep it.
 pub async fn start_redis() -> (String, ContainerAsync<Redis>) {
     let container = Redis::default()
         .with_tag(REDIS_TAG)
@@ -34,15 +34,15 @@ pub async fn start_redis() -> (String, ContainerAsync<Redis>) {
     (url, container)
 }
 
-/// **This fallback is the reason this crate exists.** testcontainers-rs 0.27
-/// classifies bindings as IPv4 only when `HostIp` parses as an IPv4 address.
-/// Podman returns
-/// `HostIp: ""` (empty) on both CNI and netavark backends as of 4.x/5.x (see
-/// testcontainers-rs #750, podman #24654), so `get_host_port_ipv4` returns
-/// `PortNotExposed` even though the port is published. When that happens, fall
-/// back to asking the engine directly via the CLI: try `docker` first (covers
-/// Docker and the Podman docker-compat alias), then `podman` for hosts without
-/// the alias.
+/// This fallback is why the crate exists. testcontainers-rs 0.27 only counts a
+/// binding as IPv4 when `HostIp` parses as an IPv4 address, and podman 4.x and
+/// 5.x return an empty `HostIp` on both the CNI and netavark backends
+/// (testcontainers-rs #750, podman #24654). So `get_host_port_ipv4` answers
+/// `PortNotExposed` for a port that is published and reachable.
+///
+/// When that happens, ask the engine over its CLI instead. `docker` goes first,
+/// which covers Docker and podman's docker-compat alias, then `podman` for
+/// hosts that do not have the alias.
 async fn redis_host_port(container: &ContainerAsync<Redis>) -> u16 {
     if let Ok(port) = container.get_host_port_ipv4(REDIS_PORT).await {
         return port;
@@ -79,10 +79,10 @@ async fn redis_host_port(container: &ContainerAsync<Redis>) -> u16 {
     );
 }
 
-/// `docker port` / `podman port` answer with one `<host>:<port>` binding per
-/// line, and the host half can be `0.0.0.0`, `[::]` or a literal address — so
-/// the port is what follows the *last* colon of the first line.
-pub(crate) fn parse_published_port(stdout: &str) -> Result<u16, String> {
+/// `docker port` and `podman port` answer with one `<host>:<port>` binding per
+/// line, and the host half can be `0.0.0.0`, `[::]` or a literal address. The
+/// port is therefore whatever follows the last colon of the first line.
+fn parse_published_port(stdout: &str) -> Result<u16, String> {
     let Some(line) = stdout.lines().next() else {
         return Err("empty stdout".to_string());
     };
@@ -91,3 +91,7 @@ pub(crate) fn parse_published_port(stdout: &str) -> Result<u16, String> {
         .and_then(|p| p.trim().parse::<u16>().ok())
         .ok_or_else(|| format!("could not parse port from: {line:?}"))
 }
+
+#[cfg(test)]
+#[path = "containers_test.rs"]
+mod containers_test;

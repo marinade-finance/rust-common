@@ -18,7 +18,6 @@ fn the_epoch_and_the_leader_schedule_epoch_both_move() {
     let clock = svm.get_sysvar::<Clock>();
     assert_eq!(clock.epoch, TYPESCRIPT_START_EPOCH);
     assert_eq!(clock.leader_schedule_epoch, TYPESCRIPT_START_EPOCH + 1);
-    assert_eq!(clock.leader_schedule_epoch, 601);
 }
 
 /// The documented rejection: `leader_schedule_epoch` would wrap to zero, which

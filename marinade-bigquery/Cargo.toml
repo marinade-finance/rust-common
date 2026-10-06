@@ -1,10 +1,9 @@
 [package]
 name = "marinade-bigquery"
-version = "0.1.0"
+version.workspace = true
 description = "The BigQuery read seam: run a query to genuine completion — paginated, completion-polled, row-count-verified"
 edition.workspace = true
 rust-version.workspace = true
-license-file = "LICENSE"
 publish.workspace = true
 repository.workspace = true
 readme = "README.md"
@@ -14,13 +13,23 @@ categories = ["database", "api-bindings"]
 [lints]
 workspace = true
 
-# `gcp-bigquery-client` is re-exported at the crate root, so its version is the
-# band a consumer aligns to — reach it through `marinade_bigquery::gcp_bigquery_client`
-# rather than pinning a second copy that can drift.
+# `gcp-bigquery-client` is re-exported at the crate root, so its version is what
+# a consumer aligns to. Reach it through
+# `marinade_bigquery::gcp_bigquery_client` rather than pinning a second copy
+# that can drift.
 [dependencies]
 anyhow = "1.0"
 gcp-bigquery-client = "0.28.0"
 tracing = "0.1"
 
+# The wiring test serves a fake BigQuery on a loopback port, so it needs an HTTP
+# server, JSON literals in BigQuery's own wire shape, the macro the
+# `Authenticator` it stubs is declared with, and tokio's `net` for the listener.
+# This workspace's lock already resolves every one of them: `axum` 0.8 is what
+# `marinade-service` tests against, and `async-trait` and `serde_json` arrive
+# under `gcp-bigquery-client`. So the set adds nothing to it.
 [dev-dependencies]
-tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+async-trait = "0.1"
+axum = "0.8"
+serde_json = "1.0"
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread"] }

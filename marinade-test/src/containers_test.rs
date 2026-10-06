@@ -1,13 +1,13 @@
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-use crate::containers::{parse_published_port, start_redis};
+use super::{parse_published_port, start_redis};
 
 #[test]
 fn it_reads_an_ipv4_binding() {
     assert_eq!(parse_published_port("0.0.0.0:32768\n"), Ok(32768));
 }
 
-/// The IPv6 shape, which is why the port is taken from the *last* colon and not
+/// The IPv6 shape, which is why the port comes from the last colon rather than
 /// the first.
 #[test]
 fn it_reads_an_ipv6_binding() {
@@ -28,8 +28,8 @@ fn it_tolerates_a_carriage_return() {
     assert_eq!(parse_published_port("0.0.0.0:32768\r\n"), Ok(32768));
 }
 
-/// Both failure shapes name themselves, because they land in a panic message
-/// that is the only evidence anyone gets when the fallback fails.
+/// Both failure shapes name themselves, because they end up in a panic message
+/// that is all the evidence anyone gets when the fallback fails.
 #[test]
 fn an_empty_answer_is_reported_as_such() {
     assert_eq!(parse_published_port(""), Err("empty stdout".to_string()));
@@ -48,13 +48,13 @@ fn a_port_out_of_range_is_not_accepted() {
     assert!(parse_published_port("0.0.0.0:70000\n").is_err());
 }
 
-/// Needs a container engine, so it is not part of the default run:
-/// `cargo test -p marinade-test -- --ignored`.
+/// This needs a container engine, so it stays out of the default run. Run it
+/// with `cargo test -p marinade-test -- --ignored`.
 ///
-/// It PINGs rather than only reading the URL apart. The whole point of the
-/// podman port fallback is that the published port is the reachable one, and a
-/// test that asserts the shape of the string passes just as well when the
-/// address points at nothing.
+/// It sends a PING rather than just picking the URL apart, because a test that
+/// only checks the string's shape would pass even if the published port pointed
+/// at nothing. Sending a PING proves the port is reachable, which is what the
+/// podman fallback is for.
 #[tokio::test]
 #[ignore = "requires a running docker or podman"]
 async fn it_starts_a_reachable_redis() {

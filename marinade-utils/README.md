@@ -1,16 +1,26 @@
 # marinade-utils
 
-Marinade's common-common crate: basis-point arithmetic (`bps`, `apply_bps`);
-behind the `json` feature, reading and writing JSON files (`json_file`) — the
-write replaces rather than truncates, it stages a sibling and renames, so a
-failed write leaves the previous file whole; and behind the `redact` feature,
-scrubbing secrets out of error text (`redact`) — every URL, `key=value` secret,
-JSON secret field, `Authorization:` header and bearer token becomes a marker,
-and `RedactedError` is a `String` that does so when serialized.
+Marinade's common-common crate: basis-point arithmetic (`bps`, `apply_bps`),
+JSON file IO behind the `json` feature, and secret redaction behind the
+`redact` feature.
 
-With no feature enabled it has zero dependencies and names no Solana type, so any
-repository can take it whatever it is pinned to. The `json` feature adds `serde`,
-`serde_json` and `thiserror`; the `redact` feature adds `regex` and `serde`.
+With nothing turned on it has zero dependencies and names no Solana type, on
+purpose: any repo can take it whatever Solana major, or none, it's pinned to.
+Solana domain knowledge lives in `marinade-solana-utils` instead, even where a
+plain integer would compile here just as well.
+
+`json` adds `serde`, `serde_json` and `thiserror`, and gives you
+`read_from_json_file` and `write_to_json_file`. The write stages the bytes in
+a sibling file, syncs it to disk, then renames it onto the destination, so a
+crash or an out-of-space write mid-flight leaves the previous file whole
+instead of half-written.
+
+`redact` adds `regex` and `serde`, and gives you `redact` and `RedactedError`.
+`redact` replaces every URL, `key=value` secret, JSON secret field,
+`Authorization:` header and bearer token in a string with a marker.
+`RedactedError` wraps a `String` and redacts it only when serialized — its
+`Debug` and its inner string are still the raw text, so logging one still logs
+the secret.
 
 ```toml
 [dependencies]

@@ -1,9 +1,10 @@
-//! Retrying an RPC call: the backoff curve, and which failures are worth another
-//! try.
+//! Retrying an RPC call: the backoff curve, and which failures are worth
+//! another try.
 //!
-//! The loop itself is not here — it is per-service policy (one service rotates a
-//! pool, another always hits a single client, and each flips its own health
-//! handle). The config, the curve and the classifier are not.
+//! The loop itself is not here, because it is per-service policy. One service
+//! rotates a pool, another always hits a single client, and each flips its own
+//! health handle. The config, the curve and the classifier do not vary that way,
+//! so they are here.
 
 use std::time::Duration;
 
@@ -21,16 +22,17 @@ pub struct SolanaRetryConfig {
     /// `2 * base` and doubles each attempt (the curve is `2^attempt * base`),
     /// capped at 10s.
     ///
-    /// Non-zero: `strategy` multiplies the whole curve by it, so zero is a
-    /// retry loop with no backoff at all, which hammers a node that is already
-    /// behind. Both ways in reject it — this constructor and serde.
+    /// It must be non-zero. `strategy` multiplies the whole curve by it, so
+    /// zero gives a retry loop with no backoff at all, which hammers a node
+    /// that is already behind. Both ways in reject it: this constructor and
+    /// serde.
     #[serde(deserialize_with = "deserialize_backoff_base")]
     base: u64,
     /// The maximum number of retries: the strategy yields this many delays, and
     /// the caller's initial call is not counted.
     ///
-    /// `max_attempts` is accepted as an alias: the donor struct in
-    /// `unstake-auction-service` and `unstake-taker-client` spells it that way,
+    /// `max_attempts` works as an alias, because the donor struct in
+    /// `unstake-auction-service` and `unstake-taker-client` spells it that way
     /// and their deployed `config/default.toml` still does.
     #[serde(alias = "max_attempts")]
     max_retries: usize,
@@ -68,16 +70,16 @@ impl SolanaRetryConfig {
     ///
     /// # Panics
     ///
-    /// When `base` is zero — see the field.
+    /// When `base` is zero. The field says why.
     pub fn new(base: u64, max_retries: usize) -> Self {
         assert!(base > 0, "{ZERO_BASE}");
         Self { base, max_retries }
     }
 
-    /// `impl Iterator` rather than `Take<ExponentialBackoff>`: tokio-retry has
-    /// not shipped since 2021, and its inverted base/factor is the bug the body
-    /// works around — naming its type here would make swapping it a breaking
-    /// change for every consumer.
+    /// This returns `impl Iterator` rather than `Take<ExponentialBackoff>`.
+    /// tokio-retry has not shipped since 2021, and its inverted base and factor
+    /// are the bug the body works around, so naming its type here would make
+    /// swapping it out a breaking change for every consumer.
     pub fn strategy(&self) -> impl Iterator<Item = Duration> {
         // tokio-retry yields base^n * factor, not base * factor^n, so base and
         // factor are swapped here to make the curve 2^n * base:
@@ -92,10 +94,11 @@ impl SolanaRetryConfig {
 /// JSON-RPC error codes that mean the node is behind or the data is not yet
 /// available, so a later attempt (or a different node) can succeed.
 ///
-/// Solana's own server error codes are negative. The positive `429`/`>=500` case
-/// in [`should_retry`] is an HTTP status some RPC providers copy into the
-/// JSON-RPC `code` field, not something the stock validator emits — on the stock
-/// client an HTTP 429/5xx arrives as [`client_error::ErrorKind::Reqwest`].
+/// Solana's own server error codes are negative. The positive `429` and `>=500`
+/// case in [`should_retry`] covers RPC providers that copy an HTTP status into
+/// the JSON-RPC `code` field. The stock validator does not do that, and on the
+/// stock client an HTTP 429 or 5xx arrives as
+/// [`client_error::ErrorKind::Reqwest`] instead.
 const TRANSIENT_RPC_CODES: [i64; 4] = [
     -32004, // block not available for the requested slot
     -32005, // node is unhealthy / behind by N slots
@@ -104,39 +107,42 @@ const TRANSIENT_RPC_CODES: [i64; 4] = [
 ];
 
 /// Which HTTP statuses are worth another attempt: a request timeout, a rate
-/// limit, and anything the server blames on itself. A 4xx other than 408 and
-/// 429 is the server rejecting the request, and retrying it changes nothing.
-pub(crate) fn retry_for_http_status(status: u16) -> bool {
+/// limit, and anything the server blames on itself. Any other 4xx means the
+/// server rejected the request, and sending it again changes nothing.
+fn retry_for_http_status(status: u16) -> bool {
     status == 408 || status == 429 || (500..600).contains(&status)
 }
 
 /// Whether an RPC failure is worth another attempt.
 ///
-/// Retriable: a transport failure that never got an answer (`Io`, and a
-/// `Reqwest` error with no status), an HTTP status that says "later" — 408, 429,
-/// any 5xx — and a JSON-RPC response whose code says the node is behind or the
-/// data is not yet available: `429`/`>=500` from a provider that maps HTTP
-/// status onto the code, or one of `TRANSIENT_RPC_CODES`. Everything the server
-/// rejected on its merits — a bad request, an expired key, a signing or
-/// transaction error, a malformed response — is not.
+/// Three things are worth retrying. A transport failure that never got an
+/// answer, which is `Io` and a `Reqwest` error carrying no status. An HTTP
+/// status that says "later", meaning 408, 429 and any 5xx. And a JSON-RPC
+/// response whose code says the node is behind or the data is not ready yet,
+/// which is either `429` or `>=500` from a provider that maps HTTP status onto
+/// the code, or one of `TRANSIENT_RPC_CODES`.
 ///
-/// It takes the whole [`client_error::Error`] rather than its `kind` because a
-/// caller matches on the kind at exactly this boundary. It emits a `warn!` on a
-/// retriable failure, so the retry is not silent.
+/// Nothing the server rejected on its merits is: a bad request, an expired key,
+/// a signing or transaction error, a malformed response.
+///
+/// It takes the whole [`client_error::Error`] rather than its `kind`, because a
+/// caller matches on the kind at exactly this boundary. It logs a `warn!` when
+/// it says yes, so a retry is never silent.
 pub fn should_retry(err: &client_error::Error) -> bool {
     let should_retry = match err.kind() {
         client_error::ErrorKind::Io(_) => true,
         client_error::ErrorKind::Reqwest(e) => match e.status() {
-            // `HttpSender` turns every non-2xx answer into this variant, so the
-            // status is the whole classification. Without it a rotated API key
-            // reads as a transient failure and the caller retries a 401 until
-            // its backoff runs out.
+            // `HttpSender` turns every non-2xx answer into this variant, so
+            // the status is the whole classification. Without it, a rotated API
+            // key reads as a transient failure and the caller retries a 401
+            // until its backoff runs out.
             Some(status) => retry_for_http_status(status.as_u16()),
-            // No status covers two unlike things. The request never reaching an
-            // answer — DNS, connect, TLS, timeout — is worth another attempt.
-            // A body that arrived and would not decode is not: `HttpSender`
-            // raises that from `response.json()`, so a proxy's HTML error page
-            // under a 200 lands here, and no number of attempts parses it.
+            // Having no status covers two unlike things. A request that never
+            // reached an answer at all (DNS, connect, TLS, timeout) is worth
+            // another attempt. A body that arrived and would not decode is not:
+            // `HttpSender` raises that from `response.json()`, so a proxy's HTML
+            // error page under a 200 lands here, and no number of attempts will
+            // parse it.
             None => e.is_timeout() || e.is_connect() || e.is_request(),
         },
         client_error::ErrorKind::RpcError(RpcError::RpcResponseError { code, .. }) => {
@@ -150,22 +156,22 @@ pub fn should_retry(err: &client_error::Error) -> bool {
         | client_error::ErrorKind::Custom(_) => false,
     };
     if should_retry {
-        // "retriable", not "retrying": the attempt budget lives in the
-        // caller's loop, and on the last permitted attempt no retry follows.
+        // "retriable", not "retrying". The attempt budget lives in the
+        // caller's loop, and on the last permitted attempt nothing follows.
         tracing::warn!(error = %redacted(err), "Solana operation failed, retriable");
     }
     should_retry
 }
 
-/// A client error rendered **without the endpoint URL**, which is the only way
-/// this crate is allowed to put one into a log line or an error message.
+/// Renders a client error without the endpoint URL. This is the only way this
+/// crate puts one into a log line or an error message.
 ///
 /// `reqwest::Error`'s `Display` appends ` for url (…)` to every kind it has, and
-/// a paid RPC provider keeps the API key in that URL — so rendering one of these
-/// errors directly writes the credential to stderr and everything downstream of
-/// it. `client_error::Error` is `#[error("{kind}")]` over a transparent
-/// `Reqwest` variant, so it inherits that behaviour and cannot be trusted to
-/// print itself either.
+/// a paid RPC provider keeps its API key in that URL. Rendering one of these
+/// errors directly therefore writes the credential to stderr and to everything
+/// downstream of it. `client_error::Error` is `#[error("{kind}")]` over a
+/// transparent `Reqwest` variant, so it inherits the same behaviour and cannot
+/// be trusted to print itself either.
 pub(crate) fn redacted(err: &client_error::Error) -> String {
     match err.kind() {
         client_error::ErrorKind::Reqwest(e) => match e.status() {
@@ -175,8 +181,12 @@ pub(crate) fn redacted(err: &client_error::Error) -> String {
                 None => "transport failure".to_string(),
             },
         },
-        // No other kind carries a URL: they are JSON-RPC payloads, IO errors and
-        // this crate's own strings.
+        // No other kind carries a URL. They are JSON-RPC payloads, IO errors
+        // and this crate's own strings.
         other => other.to_string(),
     }
 }
+
+#[cfg(test)]
+#[path = "retry_test.rs"]
+mod retry_test;

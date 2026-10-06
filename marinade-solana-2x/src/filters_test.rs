@@ -11,8 +11,8 @@ fn wire_form(filters: &[RpcFilterType]) -> serde_json::Value {
     serde_json::to_value(filters).unwrap()
 }
 
-/// The empty case is the contract: it is what makes this a superset of the
-/// narrower forms, so nothing here refuses it.
+/// The empty case is the contract. It is what makes this a superset of the
+/// narrower forms, so nothing refuses it.
 #[test]
 fn no_authority_yields_no_filters() {
     assert!(stake_by_authority_filters(None, None).is_empty());
@@ -60,7 +60,7 @@ fn both_authorities_yield_the_staker_first() {
     );
 }
 
-/// The two spellings are the same bytes on the wire, which is why picking one
+/// Both spellings produce the same bytes on the wire, which is why picking one
 /// costs the other nothing.
 #[test]
 fn the_two_spellings_agree_on_the_wire() {

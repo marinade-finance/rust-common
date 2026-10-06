@@ -1,15 +1,14 @@
 [package]
 name = "marinade-utils"
-version = "0.1.0"
+version.workspace = true
 description = "Marinade's common-common crate: basis-point arithmetic and JSON file IO"
 edition.workspace = true
-# Not the workspace floor: this crate is the one every repo is meant to be able
-# to take, and with no feature enabled it has no dependencies to raise it. 1.85
-# is the edition-2024 floor, which is all its own code needs. The workspace pin
-# is 1.89 because litesvm and the solana 4.x crates demand it, and inheriting
-# that here would lock out exactly the consumers this crate exists for.
+# Below the workspace floor. This is the crate every repo is meant to be able to
+# take, and with no feature enabled it has no dependencies to raise it, so 1.85
+# — what edition 2024 needs — is all its own code asks for. The workspace pin of
+# 1.89 comes from the other crates' dependency trees, and inheriting it here
+# would lock out exactly the consumers this crate exists for.
 rust-version = "1.85"
-license-file = "LICENSE"
 publish.workspace = true
 repository.workspace = true
 readme = "README.md"
@@ -23,9 +22,9 @@ all-features = true
 [lints]
 workspace = true
 
-# `json` is not a default feature on purpose: with no feature enabled this crate
-# has zero dependencies, which is what lets a repo take it whatever Solana major
-# (or anything else) it is pinned to.
+# Nothing is on by default on purpose. With no feature enabled this crate has
+# zero dependencies, which is what lets a repo take it whatever Solana major, or
+# anything else, it is pinned to.
 [features]
 json = ["dep:serde", "dep:serde_json", "dep:thiserror"]
 redact = ["dep:regex", "dep:serde"]

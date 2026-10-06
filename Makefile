@@ -1,4 +1,4 @@
-.PHONY: build test test-all lint fmt clean audit
+.PHONY: build test test-all lint fmt clean
 
 build:
 	cargo build --workspace
@@ -22,10 +22,6 @@ lint:
 
 fmt:
 	cargo fmt --all
-
-# Needs cargo-audit (`cargo install cargo-audit`).
-audit:
-	cargo audit
 
 clean:
 	cargo clean

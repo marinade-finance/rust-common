@@ -1,10 +1,11 @@
-//! The "common common" crate: what any Marinade repo can take whatever it is
+//! The common-common crate: what any Marinade repo can take, whatever it is
 //! pinned to.
 //!
-//! With no feature enabled this crate has **zero dependencies and names no
-//! Solana type at any version** — a hard constraint, not an outcome. Solana
-//! domain knowledge lives in `marinade-solana-utils` instead, even when it is a
-//! plain integer that would compile here perfectly well.
+//! With no feature enabled it has zero dependencies and names no Solana type at
+//! any version. That is a constraint to hold, not something that happened to
+//! come out that way, so Solana domain knowledge goes in
+//! `marinade-solana-utils` even when it is a plain integer that would compile
+//! here perfectly well.
 //!
 //! | feature | adds | unlocks |
 //! |---|---|---|
@@ -27,8 +28,8 @@ mod json_file_test;
 #[cfg(all(test, feature = "redact"))]
 mod redact_test;
 
-/// The README's Rust snippets are compiled by `cargo test --doc`, so one a
-/// reader cannot paste fails the build before it reaches them.
+/// `cargo test --doc` compiles the Rust snippets in the README, so a snippet a
+/// reader could not paste fails the build before it reaches them.
 #[cfg(doctest)]
 #[doc = include_str!("../README.md")]
 pub struct ReadmeSnippets;

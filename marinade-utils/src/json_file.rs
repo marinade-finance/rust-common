@@ -1,35 +1,34 @@
-//! Read and write a JSON file, one path type in both directions.
+//! Reads and writes a JSON file, taking one path type in both directions.
 //!
-//! The two bodies are deliberately **not** mirror images, and neither difference
-//! is untidiness — both are observable behaviour a consumer depends on:
+//! The two bodies are not mirror images, and neither difference is untidiness.
+//! Both are behaviour a consumer can see and depends on.
 //!
-//! - **The write pretty-prints.** The output files are committed, diffed and
-//!   reviewed, so `to_string` / `to_writer` would reflow every settlement,
-//!   stake-meta and rewards JSON into one line.
-//! - **The read streams.** `from_reader` over a `BufReader`, never a whole
-//!   `String` first: a stake-meta collection is large and buffering one entire
-//!   is a real memory cost.
-//!
+//! The write pretty-prints. These output files get committed, diffed and
+//! reviewed, so `to_string` or `to_writer` would reflow every settlement,
+//! stake-meta and rewards JSON into one line. The read streams instead, through
+//! `from_reader` over a `BufReader` and never a whole `String` first, because a
+//! stake-meta collection is large and buffering one entire costs real memory.
 //! So the write builds a `String` and `write_all`s it, while the read goes
 //! straight through the reader.
 //!
-//! **The write replaces, it does not truncate.** The bytes go to a temporary
-//! sibling of the destination, are flushed to disk, and only then take the
-//! destination's name. An out-of-space or interrupted write therefore leaves
-//! the previous file whole rather than a half-written one, and no reader ever
-//! sees the destination empty — including when several writers race for one
-//! destination, since each stages under a name of its own.
+//! The write replaces rather than truncates. The bytes go to a temporary
+//! sibling of the destination, get flushed to disk, and only then take the
+//! destination's name. An out-of-space or interrupted write therefore leaves the
+//! previous file whole instead of a half-written one, and no reader ever sees
+//! the destination empty. That holds when several writers race for one
+//! destination too, since each stages under a name of its own.
 //!
-//! Two things the rename does that a caller should know: the destination keeps
-//! the permissions it already had, while a file this creates lands at `0600`;
-//! and a destination that is a symlink is **replaced** by a regular file rather
-//! than written through.
+//! The rename does three things worth knowing about. The destination keeps
+//! whatever permissions it already had, while a file this creates lands at
+//! `0600`. A destination that is a symlink gets replaced by a regular file
+//! rather than written through. And a hardlinked destination diverges, because
+//! this repoints the name at a new inode instead of rewriting the old one.
 //!
-//! **Errors are undecorated on purpose.** [`JsonFileError`] delegates its
+//! Errors carry no decoration on purpose. [`JsonFileError`] delegates its
 //! `Display` to the underlying IO or serde error, so `File::open(p)?` reports
 //! "No such file or directory (os error 2)" without naming the file. A consumer
-//! that wants the path back adds it at the call site, where it can also name the
-//! CLI flag a library cannot know.
+//! that wants the path back adds it at the call site, which is also where it can
+//! name the CLI flag a library has no way to know about.
 
 use std::fs::File;
 use std::io::{BufReader, Write};
@@ -41,10 +40,10 @@ use serde::de::DeserializeOwned;
 
 /// What reading or writing a JSON file can fail with.
 ///
-/// Owned by this crate rather than `anyhow`, so a consumer's public API is not
-/// forced to take `anyhow` as a dependency. `#[error(transparent)]` keeps the
-/// message the underlying error's own — see the module docs on undecorated
-/// errors.
+/// This crate owns the type rather than reaching for `anyhow`, so a consumer's
+/// public API does not have to take `anyhow` as a dependency.
+/// `#[error(transparent)]` leaves the message as the underlying error's own; the
+/// module docs say why.
 #[derive(Debug, thiserror::Error)]
 pub enum JsonFileError {
     #[error(transparent)]
@@ -55,10 +54,10 @@ pub enum JsonFileError {
 
 /// Read a `T` out of a JSON file.
 ///
-/// `impl AsRef<Path>` rather than `&Path` because most call sites hold a
-/// `String`/`&str`: there is no `Deref` from `str` to `Path` — that conversion
-/// exists only through `AsRef` — so `&Path` would put a `Path::new(...)` at
-/// every one of them.
+/// It takes `impl AsRef<Path>` rather than `&Path` because most call sites hold
+/// a `String` or a `&str`, and `str` does not `Deref` to `Path`. That conversion
+/// only exists through `AsRef`, so `&Path` would put a `Path::new(...)` at every
+/// one of them.
 pub fn read_from_json_file<T: DeserializeOwned>(
     path: impl AsRef<Path>,
 ) -> Result<T, JsonFileError> {
@@ -72,14 +71,14 @@ pub fn read_from_json_file<T: DeserializeOwned>(
 /// Write `data` to a JSON file, pretty-printed, replacing what is there.
 ///
 /// The pretty-printing and the atomic replacement are both part of the
-/// contract — see the module docs.
+/// contract. The module docs say why.
 pub fn write_to_json_file<T: Serialize>(
     data: &T,
     path: impl AsRef<Path>,
 ) -> Result<(), JsonFileError> {
     let path = path.as_ref();
     // Serialize first, so a value that cannot serialize never reaches the
-    // filesystem — not even as a temporary file to clean up.
+    // filesystem at all, not even as a temporary file to clean up.
     let json = serde_json::to_string_pretty(data)?;
     let (file, staged) = create_staging_file(path)?;
     if let Err(why) = write_and_sync(file, &staged, json.as_bytes(), path) {
@@ -95,9 +94,9 @@ pub fn write_to_json_file<T: Serialize>(
     Ok(())
 }
 
-/// Counts staged writes, so two writers in one process do not pick one name.
-/// It is the cheap half of the answer; the guarantee is
-/// [`create_staging_file`], which refuses a name already taken.
+/// Counts staged writes, so two writers in one process do not pick the same
+/// name. It is the cheap half of the answer. The guarantee is
+/// [`create_staging_file`], which refuses a name that is already taken.
 static STAGED_WRITES: AtomicU64 = AtomicU64::new(0);
 
 /// How many names to try before giving up. Reaching the end means something is
@@ -107,11 +106,11 @@ const STAGING_ATTEMPTS: u32 = 32;
 
 /// Where the bytes are staged before they take `path`'s name.
 ///
-/// A **sibling** of the destination: `rename` is atomic only within one
-/// filesystem, so staging under `/tmp` would silently become a copy across a
-/// mount boundary — or fail. The name is unique per call, which is what makes
-/// concurrent writers of one destination safe rather than merely unlikely to
-/// collide.
+/// It stages beside the destination, because `rename` is only atomic within one
+/// filesystem: staging under `/tmp` would quietly turn into a copy across a
+/// mount boundary, or fail outright. The name is unique per call, which is what
+/// makes concurrent writers of one destination safe rather than merely unlikely
+/// to collide.
 fn staging_path(path: &Path) -> PathBuf {
     let mut name = std::ffi::OsString::from(".");
     name.push(path.file_name().unwrap_or(std::ffi::OsStr::new("json")));
@@ -124,16 +123,16 @@ fn staging_path(path: &Path) -> PathBuf {
     path.with_file_name(name)
 }
 
-/// Creates the staging file, and **wins its name or fails**: `create_new`
-/// refuses a file that already exists rather than truncating it, so no two
-/// writers can ever share one. The counter in the name is not enough on its own
-/// — two processes that a container runtime each gave pid 1 compute the same
-/// first name on a shared volume — and truncating a name someone else is
-/// filling is how a torn destination gets published.
+/// Creates the staging file, and either wins its name or fails. `create_new`
+/// refuses a file that already exists instead of truncating it, so no two
+/// writers can ever share one. The counter in the name is not enough by itself,
+/// because two processes a container runtime each gave pid 1 compute the same
+/// first name on a shared volume, and truncating a name someone else is filling
+/// is how a torn destination gets published.
 ///
-/// It opens at `0600` rather than at the umask, so the window between creating
-/// the file and taking the destination's permissions is not one where a payout
-/// schedule is world-readable.
+/// It opens at `0600` rather than at the umask, so a payout schedule is never
+/// world-readable in the window between creating the file and taking the
+/// destination's permissions.
 fn create_staging_file(destination: &Path) -> Result<(File, PathBuf), JsonFileError> {
     let mut taken = None;
     for _ in 0..STAGING_ATTEMPTS {
@@ -154,12 +153,12 @@ fn create_staging_file(destination: &Path) -> Result<(File, PathBuf), JsonFileEr
         .into())
 }
 
-/// The rename is a durable replacement only if the bytes are on the device
-/// before it happens: without the `sync_all` a crash can leave the destination
-/// name pointing at an empty file.
+/// The rename is a durable replacement only if the bytes reached the device
+/// first. Without the `sync_all`, a crash can leave the destination name
+/// pointing at an empty file.
 ///
-/// The staged file also takes over the permissions of the destination it is
-/// about to become, so replacing a `0600` file does not widen it.
+/// The staged file also takes on the permissions of the destination it is about
+/// to become, so replacing a `0600` file does not widen it.
 fn write_and_sync(
     mut file: File,
     staged: &Path,
@@ -190,8 +189,8 @@ fn sync_parent_directory(path: &Path) {
         Ok(()) => {}
         Err(why) => {
             // The bytes and the rename both succeeded, so this is a weaker
-            // durability guarantee rather than a failed write — and some
-            // filesystems refuse to sync a directory handle at all.
+            // durability guarantee rather than a failed write. Some filesystems
+            // also refuse to sync a directory handle at all.
             eprintln!("could not sync {}: {why}", parent.display());
         }
     }
@@ -200,8 +199,8 @@ fn sync_parent_directory(path: &Path) {
 fn remove_after_failure(path: &Path) {
     if let Err(why) = std::fs::remove_file(path) {
         // The write error the caller is about to get is the one that matters,
-        // so this one cannot be returned — but a staging file that will not
-        // delete is worth a line on stderr.
+        // so this one cannot be returned. A staging file that will not delete is
+        // still worth a line on stderr.
         eprintln!(
             "could not remove the staging file {}: {why}",
             path.display()

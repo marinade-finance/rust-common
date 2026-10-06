@@ -1,11 +1,168 @@
 # Changelog
 
-The `marinade-*` crates are versioned together as a set. They are proprietary
-and not published to crates.io (`publish = false`); consumers pull them as git
-dependencies. A release is a version bump + this entry + a commit — not tagged
-(see CLAUDE.md).
+The `marinade-*` crates share one version, moved on every change worth telling a
+consumer about, so a section here names a state of the repository you can point
+at.
 
-## 0.1.0
+They are proprietary and never published to crates.io, since `publish = false`.
+Consumers take them as git dependencies and pin a `rev`, which is what cargo
+actually resolves: it reads a version, it does not fetch one. A release here is a
+version bump, a section below, and a commit. Nothing is tagged. CLAUDE.md says
+why.
+
+## 0.4.1 — 2026-10-05
+
+### Fixed
+
+- `marinade-bigquery` — the `query_all` future is `Send` again, so a consumer
+  can await it from `tokio::spawn` or an axum handler. The page fetch inside
+  was an `AsyncFnMut`, and the compiler could not prove that bound's future
+  `Send`.
+- `marinade-bigquery` — every follow-up read carries the job location from the
+  first answer. A later answer that left it out sent the next read without
+  one, which BigQuery refuses outside the US and EU multi-regions.
+- `marinade-solana-3x` — a cached read's upstream call runs in the caller's
+  tracing span, so with a live TTL it stays in the request's trace, as it does
+  without one.
+- `marinade-apm` — `setup_apm_tracing` trims the token, and refuses one that
+  cannot be an HTTP header value. The exporter dropped such a header without a
+  word, so a token read from a file with a trailing newline shipped every span
+  with no `Authorization`. A `%` in the token now reaches the vendor as
+  written, where the exporter url-decoded it.
+
+### Changed
+
+- The 2.x/3.x crate split is described as the choice it is. One crate can
+  depend on both Solana majors; the split keeps each band's Solana crates out
+  of a repo on the other band.
+
+## 0.4.0 — 2026-09-23
+
+### Changed
+
+- `marinade-solana-3x` — `RpcCache::rpc` is a method rather than a public field.
+  It is still the documented escape hatch for the reads that must not be shared;
+  it now hands back `&Arc<RpcClient>` instead of exposing the field, so the
+  struct has no public field left to repoint. Callers replace `cache.rpc` with
+  `cache.rpc()`.
+
+### Added
+
+- `Debug` for `TimedRpcSender`, `HealthRegistry`, `TracingGuard` and `RpcCache`,
+  so a consumer struct holding one can derive its own. `RpcCache` is written out
+  rather than derived, because `RpcClient` has no `Debug` upstream: it prints
+  whether caching is on and nothing else, since the field worth printing is the
+  URL and a paid endpoint keeps its API key there. `ApmConfig` still has none on
+  purpose — it holds the token.
+- The three terms the docs used without explaining: "seam" (root `README.md`),
+  "sysvar" (`marinade-solana-utils`, `marinade-litesvm`) and "APM"
+  (`marinade-apm`), each defined where the crate first says it.
+
+## 0.3.0 — 2026-09-23
+
+### Removed
+
+- `marinade-apm` — `ApmToken` is gone and `ApmConfig.apm_token` is a `&str`. The
+  wrapper was justified by four interchangeable positional strings, which
+  `ApmConfig` never was: its fields are named, so no permutation compiles in the
+  first place. What it actually added over `&str` was a second spelling of the
+  empty string, `ApmToken::disabled()`, and a missing `Debug` that `ApmConfig`
+  does not derive either. An empty token is still the off switch. Callers replace
+  `ApmToken::new(t)` with `t` and `ApmToken::disabled()` with `""`.
+- `marinade-apm` — `impl From<SdkTracerProvider> for TracingGuard`. The guard is
+  built in one place, and the impl was the only thing putting an
+  `opentelemetry_sdk` type in the public surface.
+- The ten per-crate `LICENSE` copies and their `license-file` keys. Cargo reads
+  `license-file` only when it packages a crate, and `publish = false` means it
+  never does, so the copies were ten identical files nothing read. The root
+  `LICENSE` is unchanged and still governs the whole workspace.
+
+### Fixed
+
+- `marinade-db` — `connect_tls` shipped with no documentation at all. Its entire
+  doc block, the TLS-is-enforced and CA-replaces-the-roots sections and the
+  driver-handle example included, was one unbroken run of `///` lines that landed
+  on the private `pinned_store` below it, so rustdoc rendered none of it on the
+  crate's only public function.
+- The `rpc` feature row in the README under-listed what the feature pulls in.
+  `solana-account` and `solana-epoch-info` come with it too.
+
+### Changed
+
+- CI installs all three MSRV toolchains before `rust-cache` runs. The action keys
+  on the toolchains present when it starts, and the job was installing 1.93 and
+  1.85 after it, so two of the three compilers writing to `target/` were missing
+  from the key naming those artifacts.
+- `Result<T>` means the `anyhow` alias everywhere. Every file that returns one
+  imports `anyhow::Result`, and the doc examples show that import rather than
+  hiding it. A two-parameter `Result<T, E>` still resolves, so the typed-error
+  crates are untouched.
+- `marinade-db`'s README now tells a consumer to ping the database on an interval
+  as well as watching the driver handle. The handle only reports a connection
+  that has dropped; one that is up but hung, read-only or out of connections
+  still looks healthy.
+- Every doc comment, code comment and README is written in plain sentences. No
+  behaviour changed, and no fact was dropped. Two were corrected on the way:
+  `marinade-utils` blamed its 1.89 workspace pin on litesvm, which needs 1.93 and
+  overrides upward, and `marinade-utils`'s README did not say that
+  `RedactedError` redacts only on serialize, so logging one still logs the
+  secret.
+
+## 0.2.0 — 2026-09-11
+
+### Added
+
+- `marinade-apm` — the telemetry seam: the `tracing-subscriber` registry, OTLP
+  span export, the `TracingGuard` that flushes the batch at shutdown, and a panic
+  hook that flushes it on the crash path, where destructors do not run. That hook
+  chains whatever hook was installed before it and neither logs nor exits, so it
+  composes with `marinade-service`'s `install_panic_exit_hook` in either
+  installation order and there is no wiring call to forget. `setup_apm_tracing`
+  takes one `ApmConfig` whose fields are named at the call site, the token among
+  them an `ApmToken` no other field accepts — four positional `&str` accept any
+  permutation of themselves, and the one that puts the token in `service_name`
+  ships the credential to the APM vendor as the `service.name` resource
+  attribute. A live token over a non-`https` `apm_url` is refused before anything
+  is built rather than put on the wire in cleartext; an empty token —
+  `ApmToken::disabled()` — is the off switch.
+
+### Changed
+
+- `marinade-service` — span export moved to `marinade-apm`, so the crate costs a
+  consumer tokio and `tracing`: 18 crates where it was 118. The opentelemetry,
+  OTLP, reqwest and rustls trees are resolved only by a service that names
+  `marinade-apm`. A feature could not have done this — cargo unifies features
+  across a dependency graph, so one crate enabling `apm` would enable it for
+  every consumer in that build. Callers of `setup_apm_tracing`, `TracingGuard`,
+  `ApmConfig` and `ApmToken` take the new crate and change the import; the panic
+  hook, `shutdown_signal`, `try_join_spawned!` and the `health`/`auth`/`axum`
+  features are where they were.
+- `marinade-solana-3x` — a cached read runs its upstream call from a task of its
+  own, so `RpcCache` with a live TTL wants a tokio runtime, and a caller that
+  goes away mid-flight leaves the call running for whoever else is waiting
+  rather than cancelling it. moka makes the first caller of a key the owner of
+  the fetch, and a dropped owner sent the parked callers into a restart loop
+  bounded by an `assert!`, so a per-request handler going away could panic
+  another one.
+
+### Fixed
+
+- `marinade-bigquery` — the completion-poll budget bounds every answer that says
+  the job is not complete, page token or not. Charging only the token-less ones
+  left `query_all` re-asking forever against a server that keeps answering
+  `job_complete: false` with a token, which is a hang rather than an error.
+  Paging a job that has finished is still unbounded, because those answers are
+  rows rather than waiting. The loop is driven by a test now: the fetch is a
+  parameter, so the budget is exercised without a live `Client`.
+- `marinade-solana-3x` — a cached read whose fetch the runtime cancelled says
+  so. `JoinError::into_panic` panics on its own `expect` when the reason is a
+  cancellation rather than a panic, so a runtime going down under an in-flight
+  fetch buried the cause under a line about the reason not being a panic. A
+  genuine panic is still re-raised on the caller's stack with its payload
+  unchanged. `CachedReadError` gains no variant: it says what the call
+  answered, and a shutdown is not an answer.
+
+## 0.1.0 — 2026-09-11
 
 Initial release — nine shared crates, each promoted from code duplicated across
 Marinade's Rust services. The README names the donor and the layering; the
@@ -34,12 +191,13 @@ validator-bonds alone.
   spans explicitly), a panic-exit hook, `shutdown_signal`, `try_join_spawned!`,
   and a health registry behind the `health` feature (monotonic-`Instant` uptime,
   so a wall-clock step cannot panic a probe), and HS256 operator tokens
-  behind the `auth` feature (`JwtAuth` mints and verifies; a token carries one
-  scope, `read` or `write`, `write` satisfies a `read` gate, and a rejection is
-  coarse — invalid or forbidden — so a response carries no hint which check
-  failed), with the `axum` feature adding the `Auth<Read>` / `Auth<Write>`
-  extractor (a bare `401` or `403`, and `503` from a state with no secret
-  configured, so a surface without a secret is unreachable rather than open).
+  behind the `auth` feature (`JwtAuth` mints and verifies;
+  a token carries one scope, `read` or `write`, `write` satisfies a `read` gate,
+  and a rejection is coarse — invalid or forbidden — so a response carries no
+  hint which check failed), with the `axum` feature adding the `Auth<Read>` /
+  `Auth<Write>` extractor (a bare `401` or `403`, and `503` from a state with no
+  secret configured, so a surface without a secret is unreachable rather than
+  open).
 - `marinade-db` — `connect_tls`: TLS bootstrap + connect + driver-task spawn,
   enforcing `sslmode=require` (rejects an explicit `sslmode=disable` rather than
   silently downgrading to plaintext).

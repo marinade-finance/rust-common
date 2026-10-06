@@ -1,14 +1,13 @@
 [package]
 name = "marinade-service"
-version = "0.1.0"
-description = "Marinade service process lifecycle: tracing/APM, panic hook, graceful shutdown, task joining, health"
+version.workspace = true
+description = "Marinade service process lifecycle: panic hook, graceful shutdown, task joining, health, operator auth"
 edition.workspace = true
 rust-version.workspace = true
-license-file = "LICENSE"
 publish.workspace = true
 repository.workspace = true
 readme = "README.md"
-keywords = ["marinade", "tracing", "opentelemetry", "health", "tokio"]
+keywords = ["marinade", "lifecycle", "shutdown", "health", "tokio"]
 categories = ["development-tools", "asynchronous"]
 
 # Render the feature-gated modules on docs.rs.
@@ -23,37 +22,23 @@ health = ["dep:dashmap", "dep:serde"]
 auth = ["dep:jsonwebtoken", "dep:serde"]
 axum = ["auth", "dep:axum"]
 
+# Nothing here reaches past tokio and `tracing`. The OTLP exporter's tree lives
+# in `marinade-apm`, so a consumer that came for the panic hook resolves
+# neither.
 [dependencies]
 anyhow = "1.0"
-opentelemetry = "0.32"
-# `reqwest-blocking-client` alone enables no TLS backend, and reqwest then
-# refuses every `https` URI before it opens a connection — which is what an APM
-# endpoint is. The failure is quiet: `setup_apm_tracing` still returns `Ok` and
-# only the flush at shutdown says anything. `reqwest-rustls` takes the host's
-# root store; swap it for `reqwest-rustls-webpki-roots` on an image that ships
-# no `ca-certificates`.
-opentelemetry-otlp = { version = "0.32", default-features = false, features = [
-    "trace",
-    "http-proto",
-    "reqwest-blocking-client",
-    "reqwest-rustls",
-] }
-opentelemetry_sdk = "0.32"
 tokio = { version = "1", features = ["macros", "rt", "signal", "sync"] }
 tracing = "0.1"
-tracing-error = "0.2"
-tracing-opentelemetry = "0.33"
-tracing-subscriber = "0.3"
 
-# No default features: the extractor needs only the core traits, and the
+# No default features. The extractor needs only the core traits, and the
 # consumer's own axum dependency decides the rest.
 axum = { version = "0.8", default-features = false, optional = true }
 dashmap = { version = "6.1", optional = true }
-# A provider is not a default: the crate ships none unless exactly one is named,
-# and every sign/verify panics at runtime without it. `aws_lc_rs` rather than
-# `rust_crypto` because the pure-Rust set pulls `rsa`, whose Marvin-attack
-# advisory has no fixed release — and nothing here signs with RSA. `use_pem` is
-# dropped because the secret arrives as bytes, never as PEM.
+# There is no default provider. The crate ships none unless exactly one is
+# named, and without it every sign and verify panics at runtime. `aws_lc_rs`
+# rather than `rust_crypto`, because the pure-Rust set pulls `rsa`, whose
+# Marvin-attack advisory has no fixed release, and nothing here signs with RSA.
+# `use_pem` is dropped because the secret arrives as bytes, never as PEM.
 jsonwebtoken = { version = "11", default-features = false, features = [
     "aws_lc_rs",
 ], optional = true }

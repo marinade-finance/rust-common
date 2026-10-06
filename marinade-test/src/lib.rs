@@ -1,18 +1,16 @@
-//! Test fixtures shared between Marinade repos. Dev-dependency only.
+//! Test fixtures shared between Marinade repos. Take it as a dev-dependency
+//! only.
 //!
-//! One item: a Redis container that resolves its published port even under
-//! podman, where testcontainers-rs cannot. That workaround, not the two-line
-//! container start, is what this crate is for.
+//! There is one item: a Redis container that resolves its published port even
+//! under podman, where testcontainers-rs cannot. That workaround is what the
+//! crate is for. Starting a container is two lines and would not need one.
 
 pub mod containers;
 
 pub use crate::containers::start_redis;
 
-#[cfg(test)]
-mod containers_test;
-
-/// The README's Rust snippets are compiled by `cargo test --doc`, so one a
-/// reader cannot paste fails the build before it reaches them.
+/// `cargo test --doc` compiles the Rust snippets in the README, so a snippet a
+/// reader could not paste fails the build before it reaches them.
 #[cfg(doctest)]
 #[doc = include_str!("../README.md")]
 pub struct ReadmeSnippets;

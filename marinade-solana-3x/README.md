@@ -1,30 +1,42 @@
 # marinade-solana-3x
 
 The band-specific Solana RPC surface for repositories pinned to the 3.x majors.
-`stake_by_authority_filters` builds `memcmp` stake-account filters (identical to
-the 2.x crate's copy), and `retry` provides the RPC exponential-backoff curve and
-a transient-error classifier that retries transport failures and node-behind
-JSON-RPC codes. Band-independent knowledge lives in `marinade-solana-utils`.
+`stake_by_authority_filters` builds `memcmp` stake-account filters, identical to
+the 2.x crate's copy, and `retry` gives you `SolanaRetryConfig` for the RPC
+exponential-backoff curve plus `should_retry`, a classifier that flags transport
+failures and node-behind JSON-RPC codes as worth another attempt. The retry loop
+itself stays out: one service rotates a pool of clients, another always hits a
+single one, and each wants to flip its own health handle on a failure, so that
+loop is left as per-service policy. Band-independent knowledge lives in
+`marinade-solana-utils`.
 
-Behind the non-default `rpc` feature — which adds `solana-rpc-client` and
-`moka`, not the reqwest/tokio tree, since `solana-rpc-client-api` brings that in
-either way — the crate also carries two wrappers around a live client:
-`timing::TimedRpcSender`, which logs every JSON-RPC call slower than its
-threshold along with the transport's running rate-limited total, and
-`cache::RpcCache`, a read-through TTL cache for the reads whose answer is the
-same for every caller. A burst of concurrent cold readers of one key collapses
-into the single upstream call the first of them is already making; a zero TTL
-(`RpcCache::uncached`) holds nothing at all, and a failure comes back as the same
-`CachedReadError` either way, so `retry::should_retry` can still classify it.
-Nothing that error prints carries the endpoint URL, which is where a paid
-provider keeps its API key.
+This crate takes the 3.x band alone, so none of the Solana crates it brings in
+belongs to the 2.x band. A consumer that spans both bands can depend on this
+crate and `marinade-solana-2x` at once.
 
-The blockhash is not one of the cached reads. A held blockhash is an older one,
-and it spends the 150 blocks it is valid for while it waits — `RpcCache::rpc`
-reads it fresh.
+Behind the non-default `rpc` feature, the crate also carries two wrappers
+around a live client: `timing::TimedRpcSender`, which logs every JSON-RPC call
+slower than its threshold along with the transport's running rate-limited
+total, and `cache::RpcCache`, a read-through TTL cache for the reads whose
+answer is the same for every caller. Turning `rpc` on costs 118 more crates,
+including moka, borsh and a compression set (zstd, brotli, flate2) that come in
+through `solana-rpc-client`.
 
-A consumer that spans both bands may depend on this crate and `marinade-solana-2x`
-at once.
+A burst of concurrent cold readers of one key in `RpcCache` collapses into the
+single upstream call the first of them is already making. A zero TTL
+(`RpcCache::uncached`) holds nothing at all, and either way a failure comes back
+as the same `CachedReadError`, so `retry::should_retry` can still classify it.
+A cached read runs its upstream call from a task of its own, so it wants a
+tokio runtime, and a caller that goes away mid-flight leaves the call running
+for whoever else is waiting on that key rather than cancelling it.
+
+Two things worth knowing before you rely on this. Neither `CachedReadError` nor
+`retry::redacted` ever prints the endpoint URL: a paid RPC provider keeps its
+API key there, and rendering the underlying client error directly would put it
+in every log line and error message downstream. And `RpcCache` doesn't cache
+the blockhash — a held blockhash is an older one, and it spends the 150 blocks
+it's valid for while it waits. Read it fresh with
+`RpcCache::rpc().get_latest_blockhash()`.
 
 ```toml
 [dependencies]

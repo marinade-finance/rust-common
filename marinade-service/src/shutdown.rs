@@ -4,21 +4,21 @@ use tokio::sync::watch;
 
 /// Flipped once, by the first signal to arrive, and never flipped back.
 ///
-/// The listener is installed once for the process rather than per call. Tokio's
-/// signal streams are edge-triggered — a `Signal` created after a signal was
-/// delivered never sees it — so a fresh listener per call loses any signal that
-/// landed while the caller was busy elsewhere.
+/// The listener goes in once for the process rather than per call. Tokio's
+/// signal streams are edge-triggered, so a `Signal` created after a signal was
+/// delivered never sees it, and a fresh listener per call would lose any signal
+/// that landed while the caller was busy elsewhere.
 static SHUTDOWN: OnceLock<watch::Sender<bool>> = OnceLock::new();
 
-/// Resolve on Ctrl+C or SIGTERM, whichever arrives first — **including one that
-/// already arrived**.
+/// Resolves on Ctrl+C or SIGTERM, whichever arrives first, including one that
+/// arrived already.
 ///
-/// Hand it to whatever drains in-flight work — an `axum` server's
-/// `with_graceful_shutdown`, a select arm in a worker loop — so the process
-/// stops taking new work and finishes what it holds instead of being `SIGKILL`ed
-/// mid-flight.
+/// Hand it to whatever drains in-flight work, such as an `axum` server's
+/// `with_graceful_shutdown` or a select arm in a worker loop, so the process
+/// stops taking new work and finishes what it holds rather than being
+/// `SIGKILL`ed mid-flight.
 ///
-/// The worker-loop shape is the one that makes this level-triggered rather than
+/// The worker loop is the shape that makes this level-triggered rather than
 /// edge-triggered:
 ///
 /// ```ignore
@@ -30,23 +30,23 @@ static SHUTDOWN: OnceLock<watch::Sender<bool>> = OnceLock::new();
 /// }
 /// ```
 ///
-/// Every iteration builds a new future here. If this listened for the *next*
-/// signal, a SIGTERM landing while `handle` was running would be observed by
-/// nobody, the loop would keep taking work, and the pod would be `SIGKILL`ed at
-/// the end of its grace period instead of draining. It answers immediately for
-/// a signal already seen instead.
+/// Every iteration builds a new future here. If this waited for the next signal,
+/// a SIGTERM landing while `handle` was running would reach nobody, the loop
+/// would keep taking work, and the pod would be `SIGKILL`ed at the end of its
+/// grace period instead of draining. So it answers immediately for a signal it
+/// has already seen.
 ///
-/// It `.expect`s rather than returning a `Result` because a `-> ()` future has
-/// no other shape available, and failing to install a signal handler at startup
-/// is not a recoverable condition.
+/// It `.expect`s rather than returning a `Result`, because a `-> ()` future has
+/// nowhere to put one and failing to install a signal handler at startup is not
+/// something a process recovers from.
 pub async fn shutdown_signal() {
     let mut shutting_down = subscribe();
     // Reading the current value before waiting is what makes this answer for a
     // signal that already arrived.
     while !*shutting_down.borrow() {
         if shutting_down.changed().await.is_err() {
-            // The sender lives in a static, so it cannot be dropped — and if
-            // that ever changed, hanging a shutdown path on it is the worse
+            // The sender lives in a static, so it cannot be dropped. If that
+            // ever changed, hanging a shutdown path on it would be the worse
             // failure.
             break;
         }
@@ -88,7 +88,7 @@ async fn wait_for_first_signal(signalled: watch::Sender<bool>) {
         _ = terminate => {},
     }
 
-    // `send_replace` rather than `send`: with no receiver parked right now,
-    // `send` reports an error for a shutdown that did happen.
+    // `send_replace` rather than `send`. With no receiver parked right now,
+    // `send` reports an error for a shutdown that really did happen.
     signalled.send_replace(true);
 }

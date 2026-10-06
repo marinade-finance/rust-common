@@ -54,7 +54,7 @@ fn idempotent() {
 }
 
 /// The type exists so a response struct can change one field's type and stop
-/// leaking: the wire form is the scrubbed text, the value itself is not.
+/// leaking. The wire form is the scrubbed text; the value itself is not.
 #[test]
 fn redacted_error_scrubs_on_serialize_only() {
     let error = RedactedError::from("rpc https://rpc.example.com/v1/sk_live_abc failed");

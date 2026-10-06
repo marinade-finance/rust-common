@@ -23,8 +23,8 @@ fn an_unregistered_component_is_not_healthy() {
     assert!(!registry.is_component_healthy("never-registered"));
 }
 
-/// The aggregation that decides whether a pod is routed traffic: a broken
-/// critical component fails readiness, a broken non-critical one does not.
+/// The aggregation that decides whether a pod is routed traffic. A broken
+/// critical component fails readiness; a broken non-critical one does not.
 #[test]
 fn readiness_aggregates_only_the_critical_components() {
     let registry = HealthRegistry::new("1.2.3".to_string());
@@ -63,7 +63,7 @@ fn a_component_can_recover() {
     );
 }
 
-/// Liveness answers healthy whenever the process can answer at all — a pod that
+/// Liveness answers healthy whenever the process can answer at all. A pod that
 /// is merely not ready must not be restarted.
 #[test]
 fn liveness_stays_healthy_and_carries_no_components() {
@@ -105,8 +105,8 @@ fn re_registering_a_component_replaces_its_flag() {
     assert!(!registry.is_component_healthy("rpc"));
 }
 
-/// Nothing registered means nothing is known to work, and readiness is the
-/// answer that puts a pod into rotation.
+/// Nothing registered means nothing is known to work, and readiness is what puts
+/// a pod into rotation.
 #[test]
 fn an_empty_registry_is_not_ready() {
     let registry = HealthRegistry::new("0.1.0".to_string());
@@ -117,7 +117,7 @@ fn an_empty_registry_is_not_ready() {
     assert!(readiness.components.is_empty());
 }
 
-/// A registry holding only optional components is the same case: readiness
+/// A registry holding only optional components is the same case. Readiness
 /// filters them out, so it still knows nothing.
 #[test]
 fn a_registry_of_only_optional_components_is_not_ready() {

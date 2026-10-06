@@ -1,10 +1,10 @@
-//! Timing every JSON-RPC call the client makes, at the one choke point every
+//! Times every JSON-RPC call the client makes, at the one choke point every
 //! account read passes through.
 //!
-//! The threshold is a constructor argument rather than a constant because the
-//! interesting latency differs by deployment: a route that fans out to a dozen
+//! The threshold is a constructor argument rather than a constant, because what
+//! counts as slow differs by deployment. A route that fans out to a dozen
 //! accounts per request cares about a different number than a once-per-epoch
-//! batch job.
+//! batch job does.
 
 use std::time::{Duration, Instant};
 
@@ -16,12 +16,14 @@ use solana_rpc_client_api::request::RpcRequest;
 /// The threshold a caller gets when it has no reason to pick its own.
 pub const DEFAULT_SLOW_RPC_CALL: Duration = Duration::from_secs(1);
 
-/// Times every JSON-RPC call of the sender it wraps — the one choke point every
-/// caller's account reads pass through. A call slower than the threshold logs at
-/// `info` together with the transport's running totals.
+/// Times every JSON-RPC call of the sender it wraps, which is the one choke
+/// point every caller's account reads pass through. A call slower than the
+/// threshold logs at `info`, along with the transport's running totals.
 ///
-/// `rate_limited_time` is cumulative and monotonic: a jump across a stall means
-/// the server 429'd us and the underlying sender slept out its `Retry-After`.
+/// `rate_limited_time` is cumulative and monotonic, so a jump across a stall
+/// means the server sent a 429 and the underlying sender slept out its
+/// `Retry-After`.
+#[derive(Debug)]
 pub struct TimedRpcSender<S> {
     inner: S,
     slow_call: Duration,

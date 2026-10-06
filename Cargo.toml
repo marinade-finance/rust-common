@@ -1,64 +1,77 @@
 [workspace]
 resolver = "3"
 members = [
+    # No dependencies at all, so any repo can take these whatever Solana major
+    # it is pinned to.
     "marinade-utils",
     "marinade-solana-utils",
+
+    # Process lifecycle and telemetry.
     "marinade-service",
+    "marinade-apm",
+
+    # The outbound data seams.
     "marinade-db",
     "marinade-bigquery",
+
+    # One per Solana band, and neither brings in a Solana crate from the
+    # other band.
     "marinade-solana-2x",
     "marinade-solana-3x",
+
+    # Fixtures. A consumer takes these as dev-dependencies.
     "marinade-test",
     "marinade-litesvm",
 ]
 
 [workspace.package]
 edition = "2024"
-# What the resolved tree needs, not what this code writes — edition 2024 alone
-# would be 1.85. Three floors, each verified by compiling on that toolchain
-# rather than by reading a manifest, because a dependency that needs a newer
-# rustc than it declares is a real thing that happens:
+# One version, all ten.
+version = "0.4.1"
+# This is what the resolved tree needs, not what the code writes. Edition 2024 on
+# its own would be 1.85. There are three floors, and each one was found by
+# compiling on that toolchain rather than by reading a manifest, because
+# dependencies do turn out to need a newer rustc than they declare:
 #
-#   * this pin, 1.89, covers eight of the nine crates;
-#   * `marinade-utils` and `marinade-solana-utils` override it downward to 1.85,
-#     the edition floor — they have no dependencies to raise it, and a consumer
-#     on an older toolchain is the reason they exist;
-#   * `marinade-litesvm` overrides it upward, because litesvm's tree does.
+#   * 1.89, this pin, covers seven of the ten crates;
+#   * `marinade-utils` and `marinade-solana-utils` go down to 1.85, the edition
+#     floor, since they have no dependencies to raise it and a consumer on an
+#     older toolchain is why they exist;
+#   * `marinade-litesvm` goes up, because litesvm's tree does.
 #
-# CI checks all three.
+# CI compiles all three.
 rust-version = "1.89"
-# Proprietary, all rights reserved. Not open source, not published. Cargo has no
-# `UNLICENSED` token (that is npm-only) and its `license` field takes an SPDX id,
-# which "all rights reserved" is not — so each crate points `license-file` at its
-# own LICENSE, the cargo-documented way to declare a nonstandard license.
+# Proprietary, all rights reserved (see the root LICENSE). Cargo's `license`
+# field takes an SPDX id and "all rights reserved" is not one, and cargo only
+# reads `license-file` when it packages, which `publish = false` rules out.
 #
-# `publish = false` is the hard guard: `cargo publish` refuses every crate, so a
-# proprietary crate cannot be pushed to crates.io by accident. Consumers pull it
-# as a git dependency instead.
+# `publish = false` is the guard behind the intent: `cargo publish` refuses every
+# crate, so none of this can reach crates.io by accident. Consumers take it as a
+# git dependency.
 publish = false
 repository = "https://github.com/marinade-finance/rust-common"
 
-# Strictness lives in the manifest so CI, the git hook and rust-analyzer all read
-# one policy and none of them needs its own -D warnings. `deny`, not `forbid`, so
-# a crate can still carry a local #[allow] with a reason.
+# Strictness lives here so CI, the git hook and rust-analyzer all read one policy
+# and none of them needs its own -D warnings. `deny` rather than `forbid`, so a
+# crate can still carry a local #[allow] with a reason.
 #
-# The precondition is zero warnings. These crates start clean and inherit this
-# from birth; do not paste it into a repo with a backlog, where it turns a to-do
-# list into a broken build.
+# This assumes zero warnings to begin with. These crates started clean and
+# inherit it from birth. Do not paste it into a repo with a backlog, where it
+# turns a to-do list into a broken build.
 [workspace.lints.rust]
 warnings = "deny"
 
 [workspace.lints.clippy]
 all = "deny"
 
-# Compilation flags belong to a profile in this file, never to RUSTFLAGS:
-# RUSTFLAGS leaks into every dependency's compilation and busts cargo's per-unit
-# fingerprint whenever it differs between local and CI.
+# Compilation flags belong to a profile here, never to RUSTFLAGS. RUSTFLAGS leaks
+# into every dependency's compilation and busts cargo's per-unit fingerprint
+# whenever it differs between local and CI.
 #
-# Debug-fission: the linker copies debug info into every relinked binary by
-# default (Linux's "off"). "unpacked" leaves it in place instead, so a touch +
-# rebuild only relinks the changed bytes. No cost on a clean build, no tooling to
-# install, and CI (CARGO_INCREMENTAL=0) never takes this path — it is for the
-# local dev loop.
+# On Linux the linker copies debug info into every relinked binary, which is what
+# split-debuginfo "off" means. "unpacked" leaves it where it is, so a touch and a
+# rebuild only relink the bytes that changed. It costs nothing on a clean build,
+# needs no tooling, and CI never takes this path because it sets
+# CARGO_INCREMENTAL=0. This is for the local dev loop.
 [profile.dev]
 split-debuginfo = "unpacked"

@@ -1,13 +1,12 @@
 [package]
 name = "marinade-solana-utils"
-version = "0.1.0"
+version.workspace = true
 description = "Band-independent Solana domain knowledge: stake-account offsets, rent, minimum delegation"
 edition.workspace = true
-# Not the workspace floor, for the same reason as `marinade-utils`: zero
-# dependencies, plain integers, and a consumer on any Solana major. 1.85 is the
-# edition-2024 floor.
+# Below the workspace floor, for the same reason as `marinade-utils`: no
+# dependencies to raise it, and a consumer on any Solana major. 1.85 is what
+# edition 2024 needs.
 rust-version = "1.85"
-license-file = "LICENSE"
 publish.workspace = true
 repository.workspace = true
 readme = "README.md"
@@ -17,6 +16,6 @@ categories = ["cryptography::cryptocurrencies"]
 [lints]
 workspace = true
 
-# No dependencies, and no Solana crate at any version: everything here is a
-# plain integer, so a repo in either band — or in neither — can take it.
+# No dependencies, and no Solana crate at any version. Everything here is a
+# plain integer, so a repo in either band, or in neither, can take it.
 [dependencies]

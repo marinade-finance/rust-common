@@ -10,12 +10,13 @@ use solana_rpc_client::rpc_client::RpcClientConfig;
 use solana_rpc_client::rpc_sender::{RpcSender, RpcTransportStats};
 use solana_rpc_client_api::client_error;
 use solana_rpc_client_api::request::{RpcError, RpcRequest, RpcResponseErrorData};
+use tracing::Instrument;
 
-use crate::cache::{CachedReadError, RpcCache, TtlCache};
+use super::{CachedReadError, RpcCache, TtlCache};
 use crate::retry::should_retry;
 
-/// Counts how many times the cache went upstream, and answers with the count it
-/// saw, so a test can also tell a fresh answer from a held one.
+/// Counts how many times the cache went upstream and answers with the count it
+/// saw, so a test can tell a fresh answer from a held one.
 struct Upstream {
     calls: AtomicUsize,
     delay: Duration,
@@ -45,7 +46,10 @@ async fn a_ttl_past_moka_s_ceiling_does_not_panic() {
 
     for _ in 0..2 {
         let value = cache
-            .get("key", || upstream.clone().fetch())
+            .get("key", {
+                let handle = Arc::clone(&upstream);
+                move || handle.fetch()
+            })
             .await
             .expect("the upstream never fails");
         assert_eq!(value, 0);
@@ -60,7 +64,10 @@ async fn a_zero_ttl_holds_nothing() {
 
     for expected in 0..3 {
         let value = cache
-            .get("key", || upstream.clone().fetch())
+            .get("key", {
+                let handle = Arc::clone(&upstream);
+                move || handle.fetch()
+            })
             .await
             .expect("the upstream never fails");
         assert_eq!(value, expected);
@@ -75,7 +82,10 @@ async fn a_live_ttl_serves_the_held_value() {
 
     for _ in 0..3 {
         let value = cache
-            .get("key", || upstream.clone().fetch())
+            .get("key", {
+                let handle = Arc::clone(&upstream);
+                move || handle.fetch()
+            })
             .await
             .expect("the upstream never fails");
         assert_eq!(value, 0);
@@ -90,27 +100,110 @@ async fn a_distinct_key_is_a_distinct_entry() {
 
     for key in ["a", "b", "a", "b"] {
         cache
-            .get(key, || upstream.clone().fetch())
+            .get(key, {
+                let handle = Arc::clone(&upstream);
+                move || handle.fetch()
+            })
             .await
             .expect("the upstream never fails");
     }
     assert_eq!(upstream.calls.load(Ordering::SeqCst), 2);
 }
 
-/// The reason the cache exists: a burst of concurrent cold readers must not turn
-/// into a burst of upstream calls.
+/// This is why the cache exists. A burst of concurrent cold readers must not
+/// turn into a burst of upstream calls.
 #[tokio::test]
 async fn concurrent_cold_readers_collapse_into_one_call() {
     let cache: TtlCache<&str, usize> = TtlCache::new(Duration::from_secs(60));
     let upstream = Upstream::new(Duration::from_millis(50));
 
-    let readers = (0..8).map(|_| cache.get("key", || upstream.clone().fetch()));
+    let readers = (0..8).map(|_| {
+        let handle = Arc::clone(&upstream);
+        cache.get("key", move || handle.fetch())
+    });
     let values = futures_util::future::join_all(readers).await;
 
     for value in values {
         assert_eq!(value.expect("the upstream never fails"), 0);
     }
     assert_eq!(upstream.calls.load(Ordering::SeqCst), 1);
+}
+
+/// moka makes the first caller of a key the owner of the fetch and parks every
+/// other caller on it. It reads a dropped owner as the fetch aborting, wakes
+/// the parked callers to restart it, and bounds that restart loop with an
+/// `assert!` that fires in whichever caller stayed parked rather than in the
+/// one that left. Two hundred and fifty callers dropped in a row, each replaced
+/// by a fresh one arriving exactly as a new request would, is past that bound.
+/// `TtlCache::get` owns the fetch from a task of its own, so dropping a caller
+/// drops only that caller's handle on it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_parked_reader_survives_two_hundred_and_fifty_dropped_callers() {
+    let cache: TtlCache<&str, usize> = TtlCache::new(Duration::from_secs(60));
+    let waker = std::task::Waker::noop();
+    let mut cx = std::task::Context::from_waker(waker);
+    let never_answers = || std::future::pending::<Result<usize, CachedReadError>>();
+
+    let mut caller = Box::pin(cache.get("k", never_answers));
+    assert!(caller.as_mut().poll(&mut cx).is_pending());
+
+    let mut reader = Box::pin(cache.get("k", never_answers));
+    assert!(reader.as_mut().poll(&mut cx).is_pending());
+
+    for round in 0..250 {
+        drop(caller);
+        caller = Box::pin(cache.get("k", never_answers));
+        assert!(
+            caller.as_mut().poll(&mut cx).is_pending(),
+            "round {round}: a fresh caller waits like any other"
+        );
+        assert!(
+            reader.as_mut().poll(&mut cx).is_pending(),
+            "round {round}: the reader that stayed must not panic or resolve"
+        );
+    }
+}
+
+/// A fetch that panics is re-raised on the caller's stack, which is where
+/// awaiting the fetch directly would have left it. The payload is unchanged, so
+/// a caller's `catch_unwind` or panic hook reads what the fetch said.
+#[tokio::test]
+#[should_panic(expected = "the fetch panicked")]
+async fn a_panicking_fetch_is_re_raised_on_the_caller() {
+    let cache: TtlCache<&str, usize> = TtlCache::new(Duration::from_secs(60));
+
+    let _ = cache
+        .get("key", || async { panic!("the fetch panicked") })
+        .await;
+}
+
+/// The other way the spawned fetch ends without a value. A runtime shutting
+/// down cancels every task it owns, and that `JoinError` carries no panic to
+/// re-raise. Polling the caller by hand is what lets the runtime go away with
+/// the fetch still in flight.
+#[test]
+#[should_panic(expected = "the runtime cancelled a cached read")]
+fn a_runtime_that_goes_away_under_the_fetch_says_so() {
+    let cache: TtlCache<&str, usize> = TtlCache::new(Duration::from_secs(60));
+    let waker = std::task::Waker::noop();
+    let mut cx = std::task::Context::from_waker(waker);
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .expect("a current-thread runtime asks nothing of the environment");
+
+    let mut caller = Box::pin(cache.get("key", || {
+        std::future::pending::<Result<usize, CachedReadError>>()
+    }));
+    {
+        let _entered = runtime.enter();
+        assert!(
+            caller.as_mut().poll(&mut cx).is_pending(),
+            "the fetch is spawned and in flight"
+        );
+    }
+    drop(runtime);
+
+    let _ = caller.as_mut().poll(&mut cx);
 }
 
 #[tokio::test]
@@ -127,16 +220,38 @@ async fn a_failed_fetch_reaches_the_caller_and_is_not_held() {
     assert!(err.to_string().contains("upstream is down"));
 
     let value = cache
-        .get("key", || upstream.clone().fetch())
+        .get("key", move || upstream.fetch())
         .await
         .expect("the upstream never fails");
     assert_eq!(value, 0);
 }
 
+/// `tokio::spawn` starts a task in no span at all. Unless the caller's span
+/// goes with it, the upstream call of a cached read leaves the request's trace
+/// while the uncached one, awaited in place, stays in it.
+#[tokio::test]
+async fn a_cached_fetch_runs_in_the_callers_span() {
+    let _subscriber = tracing::subscriber::set_default(tracing_subscriber::registry());
+    let cache: TtlCache<&str, Option<tracing::Id>> = TtlCache::new(Duration::from_secs(60));
+    let request = tracing::info_span!("request");
+
+    let fetch_span = cache
+        .get("key", || async { Ok(tracing::Span::current().id()) })
+        .instrument(request.clone())
+        .await
+        .expect("the fetch never fails");
+
+    assert!(
+        request.id().is_some(),
+        "a disabled span has no id, so a fetch in no span would match it"
+    );
+    assert_eq!(fetch_span, request.id());
+}
+
 /// Answers the two requests these tests make, numbering each epoch it hands out
-/// by how many calls it has seen — so a held answer and a fresh one tell apart
-/// by value, not only by the call count. `getMultipleAccounts` always answers
-/// with exactly one entry, however many keys it was asked for, which is what a
+/// by how many calls it has seen, so a held answer and a fresh one differ by
+/// value and not only by the call count. `getMultipleAccounts` always answers
+/// with exactly one entry however many keys it was asked for, which is what a
 /// test needs to reach the short-response guard.
 struct StubSender {
     calls: Arc<AtomicUsize>,
@@ -192,7 +307,7 @@ async fn the_client_stays_reachable_for_the_per_request_reads() {
     let (rpc, _calls) = stub_client();
     let cache = RpcCache::uncached(rpc.clone());
 
-    assert!(Arc::ptr_eq(&cache.rpc, &rpc));
+    assert!(Arc::ptr_eq(cache.rpc(), &rpc));
 }
 
 #[tokio::test]
@@ -221,9 +336,9 @@ async fn an_uncached_cache_reads_every_time() {
     assert_eq!(calls.load(Ordering::SeqCst), 2);
 }
 
-/// An account the chain does not have is `None`, not an error — and the `None`
-/// is held for the TTL like any other answer, because "absent" is the answer a
-/// caller asked for.
+/// An account the chain does not have is `None`, not an error, and that `None`
+/// is held for the TTL like any other answer. "Absent" is the answer the caller
+/// asked for.
 #[tokio::test]
 async fn a_missing_account_is_none_and_is_held() {
     let (rpc, calls) = stub_client();
@@ -247,8 +362,8 @@ async fn a_missing_account_is_none_and_is_held() {
     assert_eq!(calls.load(Ordering::SeqCst), 1);
 }
 
-/// `account` is the same read with the absence turned into an error, and it
-/// names the key so the caller can tell which one was missing.
+/// `account` is the same read with the absence turned into an error. It names
+/// the key, so the caller can tell which one was missing.
 #[tokio::test]
 async fn a_missing_account_names_itself_in_the_error() {
     let (rpc, _calls) = stub_client();
@@ -279,8 +394,7 @@ async fn a_short_account_response_is_an_error() {
 }
 
 /// Answers every request with the JSON-RPC code that means "node is behind",
-/// which is the whole point: it is a failure the retry classifier calls
-/// transient.
+/// which is a failure the retry classifier calls transient.
 struct FailingSender;
 
 #[async_trait]
@@ -309,8 +423,8 @@ impl RpcSender for FailingSender {
 }
 
 /// The failure a caller gets has to be the same failure whether a TTL is set or
-/// not — type included, not just text. Flattened to a string, a cached read's
-/// error cannot be classified, so switching the cache on would switch the retry
+/// not, in type as well as text. Flattened to a string, a cached read's error
+/// cannot be classified, so turning the cache on would turn the retry
 /// resilience off.
 #[tokio::test]
 async fn a_failure_stays_typed_with_and_without_a_ttl() {
@@ -332,7 +446,7 @@ async fn a_failure_stays_typed_with_and_without_a_ttl() {
 }
 
 /// An answer this crate rejected is not an RPC failure, and retrying it would
-/// change nothing — so it carries no typed error to classify.
+/// change nothing, so it carries no typed error to classify.
 #[tokio::test]
 async fn a_rejected_answer_is_not_an_rpc_failure() {
     let (rpc, _calls) = stub_client();
@@ -347,15 +461,16 @@ async fn a_rejected_answer_is_not_an_rpc_failure() {
 }
 
 /// The endpoint URL carries the provider's API key, and this error is what a
-/// caller holds, logs and wraps — so no rendering of it may contain the URL.
-/// `reqwest` appends one to every error it builds, so the redaction has to be
-/// this type's own doing.
+/// caller holds, logs and wraps, so nothing that renders it may contain the
+/// URL. `reqwest` appends one to every error it builds, which is why the
+/// redaction has to be this type's own doing.
 #[tokio::test]
 async fn no_rendering_of_a_transport_failure_carries_the_endpoint_url() {
     let secret = "SUPERSECRET-7f3a-4c21";
     let rpc = Arc::new(RpcClient::new_sender(
         // Nothing listens on port 1, so the call fails in the transport with
-        // the URL attached — the shape a rotated key or a down provider takes.
+        // the URL attached, which is the shape a rotated key or a down provider
+        // takes.
         HttpSender::new(format!("http://127.0.0.1:1/?api-key={secret}")),
         RpcClientConfig::default(),
     ));

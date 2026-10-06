@@ -28,8 +28,8 @@ fn round_trips_a_value() {
     assert_eq!(read, sample());
 }
 
-/// Every path spelling a call site might hold has to bind, which is the whole
-/// reason the parameter is `impl AsRef<Path>`.
+/// Every path spelling a call site might hold has to bind, which is why the
+/// parameter is `impl AsRef<Path>`.
 #[test]
 fn accepts_every_path_spelling_the_call_sites_hold() {
     let dir = tempfile::tempdir().unwrap();
@@ -51,7 +51,7 @@ fn accepts_every_path_spelling_the_call_sites_hold() {
     let _: Settlement = read_from_json_file(str_slice).unwrap();
 }
 
-/// The output is indented, and that is observable: these files are committed,
+/// The output is indented, and that is observable. These files get committed,
 /// diffed and reviewed.
 #[test]
 fn write_is_pretty_printed_not_compact() {
@@ -93,9 +93,10 @@ fn reads_a_value_larger_than_one_buffer() {
     assert_eq!(read, large);
 }
 
-/// Errors are not decorated: the reported message is the OS one and does not
+/// Errors carry no decoration. The reported message is the OS one and does not
 /// name the file. A consumer that wants the path back adds it at the call site,
-/// where it can also name the CLI flag a library cannot know.
+/// which is also where it can name the CLI flag a library has no way to know
+/// about.
 #[test]
 fn a_missing_file_reports_the_os_error_without_the_path() {
     let dir = tempfile::tempdir().unwrap();
@@ -126,10 +127,10 @@ fn a_write_into_a_missing_directory_is_an_error() {
 }
 
 /// The guarantee in the module docs is unconditional, so it has to hold when
-/// several writers race for one destination: each stages under a name of its
+/// several writers race for one destination. Each stages under a name of its
 /// own, and a reader either finds the file absent or finds one writer's whole
-/// document. A shared staging name shows up here as a reader seeing JSON that
-/// parses to two writers' values, or not parsing at all.
+/// document. A shared staging name would show up here as a reader seeing JSON
+/// that parses to two writers' values, or that does not parse at all.
 #[test]
 fn concurrent_writers_never_publish_a_partial_file() {
     const WRITERS: u64 = 8;
@@ -180,7 +181,7 @@ fn concurrent_writers_never_publish_a_partial_file() {
     );
 }
 
-/// Replacing a file must not widen it: these files can hold a payout schedule,
+/// Replacing a file must not widen it. These files can hold a payout schedule,
 /// and a `0600` destination that comes back `0644` after a write is a silent
 /// permission change.
 #[cfg(unix)]
@@ -216,7 +217,7 @@ fn a_successful_write_leaves_only_the_destination() {
 }
 
 /// A replacement that cannot complete reports the failure and cleans up after
-/// itself: a directory at the destination is a rename the filesystem refuses.
+/// itself. A directory at the destination is a rename the filesystem refuses.
 #[test]
 fn a_failed_replacement_reports_and_cleans_up() {
     let dir = tempfile::tempdir().unwrap();
@@ -232,7 +233,7 @@ fn a_failed_replacement_reports_and_cleans_up() {
     assert_eq!(left, vec![path]);
 }
 
-/// A serialization failure must not destroy the file already on disk: the bytes
+/// A serialization failure must not destroy the file already on disk. The bytes
 /// are built before anything is written, so a value that fails to serialize
 /// leaves the previous contents untouched.
 #[test]

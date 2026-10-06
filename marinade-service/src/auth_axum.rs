@@ -1,11 +1,12 @@
-//! The axum face of `auth`: `Auth<C>` gates a handler on a capability.
+//! The axum face of `auth`. `Auth<C>` gates a handler on a capability.
 //!
 //! Add [`Auth<Read>`](Auth) or [`Auth<Write>`](Auth) as a handler argument and
 //! the route is gated. The router state supplies the verifier through
-//! [`ProvideJwtAuth`]; a state with none — no secret configured — answers `503`,
-//! so an operator surface without a secret is unreachable rather than open. A
-//! rejection is a bare status, `401` for a missing or invalid token and `403`
-//! for a valid one that lacks the scope, so a probe learns nothing from it.
+//! [`ProvideJwtAuth`], and a state that has none, meaning no secret was
+//! configured, answers `503`. So an operator surface without a secret is
+//! unreachable rather than open. A rejection is a bare status: `401` for a
+//! missing or invalid token and `403` for a valid one that lacks the scope, so a
+//! probe learns nothing from it.
 //!
 //! ```rust
 //! use axum::Router;
@@ -51,8 +52,8 @@ use crate::auth::Capability;
 use crate::auth::Claims;
 use crate::auth::JwtAuth;
 
-/// Router state that can supply the verifier; `None` means no secret is
-/// configured and every gated route answers `503`.
+/// Router state that can supply the verifier. `None` means no secret is
+/// configured, and every gated route then answers `503`.
 pub trait ProvideJwtAuth {
     fn jwt_auth(&self) -> Option<&JwtAuth>;
 }
@@ -66,7 +67,7 @@ impl IntoResponse for AuthRejection {
     }
 }
 
-/// Extractor that authorizes the request against `C`'s capability; the claims
+/// Extractor that authorizes the request against `C`'s capability. The claims
 /// it carries are the verified token's.
 pub struct Auth<C: Capability>(pub Claims, PhantomData<C>);
 

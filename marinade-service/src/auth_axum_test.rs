@@ -123,7 +123,7 @@ async fn a_tampered_payload_is_401() {
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 }
 
-/// The claims reach the handler: the body is the token's `sub`.
+/// The claims reach the handler, so the body is the token's `sub`.
 #[tokio::test]
 async fn a_read_or_write_token_passes_a_read_gate() {
     for scope in [Read::CAP, Write::CAP] {
@@ -164,8 +164,8 @@ async fn a_write_token_passes_a_write_gate() {
     assert_eq!(body, "ondra");
 }
 
-/// No secret means no surface: a good token is still answered `503`, so the
-/// gate never opens on a misconfigured deployment.
+/// No secret means no surface. Even a good token is answered `503`, so the gate
+/// never opens on a misconfigured deployment.
 #[tokio::test]
 async fn no_secret_configured_is_503() {
     let (status, _) = call(app(None), "/read", Some(&token(Write::CAP))).await;

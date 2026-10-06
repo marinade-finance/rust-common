@@ -15,6 +15,7 @@ cluster.log
 .ship/
 .diary/
 specs/
+tmp/
 BUGS.md
 
 *~

@@ -1,17 +1,16 @@
-//! Scrub secrets out of free text before it is served or logged.
+//! Scrubs secrets out of free text before it is served or logged.
 //!
-//! The text that lands in an `error` field is whatever a library rendered: a
-//! `reqwest` error carries its URL, a Postgres error its DSN, an HTTP client its
-//! `Authorization` header — and a paid RPC provider keeps the API key in the
-//! URL. [`redact`] replaces every URL, `key=value` secret, JSON secret field,
-//! `Authorization:` header and bearer token with a marker. [`RedactedError`] is
-//! a `String` that does so when serialized, so a response type stops leaking by
-//! changing one field's type.
+//! Whatever lands in an `error` field is whatever some library chose to render.
+//! A `reqwest` error carries its URL, a Postgres error its DSN, an HTTP client
+//! its `Authorization` header, and a paid RPC provider keeps its API key inside
+//! that URL. [`redact`] replaces every URL, `key=value` secret, JSON secret
+//! field, `Authorization:` header and bearer token with a marker.
+//! [`RedactedError`] is a `String` that does the same when it serializes, so a
+//! response type stops leaking once you change one field's type.
 //!
-//! A URL is replaced whole rather than stripped of its query: the key sits in
-//! the path (`/v1/<key>`) as easily as in the query, and the host says little
-//! once the secret is gone. The pass is idempotent — redacting its own output
-//! changes nothing.
+//! It replaces a URL whole rather than stripping its query, because the key
+//! sits in the path (`/v1/<key>`) as often as in the query, and the host says
+//! little once the secret is gone. Redacting its own output changes nothing.
 
 use std::sync::LazyLock;
 
@@ -52,8 +51,8 @@ pub fn redact(input: &str) -> String {
 
 /// A `String` that serializes through [`redact`].
 ///
-/// Only the serialized form is scrubbed: `Debug` and the inner `String` are the
-/// raw text, so a consumer that logs the value logs the secret.
+/// It only scrubs the serialized form. `Debug` and the inner `String` are still
+/// the raw text, so a consumer that logs the value logs the secret.
 #[derive(Debug, Clone)]
 pub struct RedactedError(pub String);
 

@@ -1,4 +1,5 @@
-//! Error paths only: everything past `tokio_postgres::connect` needs a server.
+//! Error paths only. Everything past `tokio_postgres::connect` needs a
+//! server.
 
 use std::io::Write;
 
@@ -69,9 +70,9 @@ async fn an_unparseable_url_is_an_error() {
     assert!(err.to_string().contains("invalid"), "{err}");
 }
 
-/// The behaviour that justifies this crate over a bare `tokio_postgres::connect`:
-/// an explicit `sslmode=disable` is refused before any connection, rather than
-/// silently downgrading to plaintext.
+/// This is the behaviour that justifies the crate over a bare
+/// `tokio_postgres::connect`. An explicit `sslmode=disable` is refused before
+/// any connection, rather than quietly downgrading to plaintext.
 #[tokio::test]
 async fn sslmode_disable_is_rejected() {
     let ca = write_ca_file();
@@ -87,8 +88,8 @@ async fn sslmode_disable_is_rejected() {
     assert!(err.to_string().contains("sslmode=disable"), "{err}");
 }
 
-/// The connection failure surfaces as an error rather than a hang or a `Client`
-/// nobody can use — the caller never receives a half-built pair.
+/// The connection failure comes back as an error rather than a hang or a
+/// `Client` nobody can use. The caller never receives a half-built pair.
 #[tokio::test]
 async fn a_refused_connection_is_an_error() {
     let ca = write_ca_file();

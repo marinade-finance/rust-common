@@ -28,8 +28,8 @@ fn read_state(svm: &LiteSVM, address: &Address) -> StakeStateV2 {
 }
 
 /// Every field the fixture names, back off the chain through the stake crate's
-/// own deserializer — the assertion that would catch a builder that put the
-/// activation epoch where the deactivation epoch goes.
+/// own deserializer. That is the assertion that would catch a builder putting
+/// the activation epoch where the deactivation epoch goes.
 #[allow(deprecated, reason = "the written reserve is part of the round trip")]
 #[test]
 fn a_delegated_stake_round_trips() {
@@ -76,7 +76,7 @@ fn an_undelegated_stake_round_trips_as_initialized() {
 }
 
 /// The sentinel a standing delegation carries, which is an epoch number and not
-/// an `Option` — so it has to survive the round trip as one.
+/// an `Option`, so it has to survive the round trip as one.
 #[test]
 fn a_standing_delegation_keeps_the_never_sentinel() {
     let mut svm = LiteSVM::new();
@@ -120,6 +120,18 @@ fn the_account_matches_the_typescript_harness() {
     assert!(!account.executable);
 }
 
+/// `marinade-solana-utils`'s published reserve has no Solana crate to check
+/// itself against; this is where it meets one, against the same real value
+/// `TYPESCRIPT_RESERVE` above is checked against.
+#[test]
+fn the_published_reserve_constant_matches_the_real_rent_exemption() {
+    let svm = LiteSVM::new();
+    assert_eq!(
+        marinade_solana_utils::STAKE_ACCOUNT_RENT_EXEMPT_LAMPORTS,
+        svm.minimum_balance_for_rent_exemption(StakeStateV2::size_of())
+    );
+}
+
 /// The rate the TypeScript harness writes at offset 180, which the stake crate's
 /// `Delegation::default()` is what supplies here. It is the legacy 25% and the
 /// Stake Program stopped reading it, but a fixture that wrote a different number
@@ -132,4 +144,38 @@ fn the_delegation_carries_the_legacy_cooldown_rate() {
 
     let state = read_state(&svm, &address);
     assert_eq!(state.delegation().unwrap().warmup_cooldown_rate, 0.25);
+}
+
+/// The documented rejection: the balance would wrap, and the fixture would hand
+/// a test a stake account holding less than its own rent-exempt reserve.
+#[test]
+#[should_panic(expected = "exceed u64")]
+fn a_balance_past_u64_is_rejected() {
+    let mut svm = LiteSVM::new();
+
+    write_stake_account(
+        &mut svm,
+        StakeFixture {
+            delegated: Some(u64::MAX),
+            extra_lamports: 1,
+            ..StakeFixture::default()
+        },
+    );
+}
+
+/// The same rejection reached through `extra_lamports` instead of `delegated`:
+/// the first `checked_add` succeeds and the second one is what catches this.
+#[test]
+#[should_panic(expected = "exceed u64")]
+fn a_balance_past_u64_via_extra_lamports_is_rejected() {
+    let mut svm = LiteSVM::new();
+
+    write_stake_account(
+        &mut svm,
+        StakeFixture {
+            delegated: Some(0),
+            extra_lamports: u64::MAX,
+            ..StakeFixture::default()
+        },
+    );
 }

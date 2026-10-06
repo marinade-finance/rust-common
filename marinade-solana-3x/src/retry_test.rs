@@ -3,7 +3,7 @@ use std::time::Duration;
 use solana_rpc_client_api::client_error;
 use solana_rpc_client_api::request::{RpcError, RpcResponseErrorData};
 
-use crate::retry::{SolanaRetryConfig, retry_for_http_status, should_retry};
+use super::{SolanaRetryConfig, retry_for_http_status, should_retry};
 
 fn rpc_response_error(code: i64) -> client_error::Error {
     client_error::Error::from(client_error::ErrorKind::RpcError(
@@ -15,10 +15,10 @@ fn rpc_response_error(code: i64) -> client_error::Error {
     ))
 }
 
-/// The curve is the fix-once knowledge this module exists for: `tokio_retry`
+/// The curve is the thing this module exists to get right once. `tokio_retry`
 /// computes `base^retry * factor`, not `base * factor^retry`, so the strategy
-/// passes `from_millis(2).factor(base)`. Written the obvious way round —
-/// `from_millis(base).factor(2)` — the first delay would be 1000ms only by
+/// passes `from_millis(2).factor(base)`. Written the obvious way round, as
+/// `from_millis(base).factor(2)`, the first delay would land on 1000ms only by
 /// accident and the growth would be wrong from the second attempt on.
 #[test]
 fn the_backoff_doubles_from_the_configured_base() {
@@ -78,8 +78,8 @@ fn max_retries_bounds_the_strategy() {
     assert_eq!(SolanaRetryConfig::default().strategy().count(), 3);
 }
 
-/// Production reaches this type through `Default` or through serde from a config
-/// file — a `[solana.retry_config]` table — so both have to work.
+/// Production reaches this type through `Default` or through serde from a
+/// `[solana.retry_config]` table in a config file, so both have to work.
 #[test]
 fn it_deserializes_from_a_config_table() {
     let parsed: SolanaRetryConfig =
@@ -109,13 +109,13 @@ fn rate_limits_and_server_errors_are_retried() {
 }
 
 /// Solana's own server error codes are negative, and the node-behind family is
-/// transient: a later attempt against a caught-up node can succeed.
+/// transient. A later attempt against a caught-up node can succeed.
 #[test]
 fn node_behind_codes_are_retried() {
-    assert!(should_retry(&rpc_response_error(-32004))); // block not available
-    assert!(should_retry(&rpc_response_error(-32005))); // node unhealthy / behind
-    assert!(should_retry(&rpc_response_error(-32014))); // block status not ready
-    assert!(should_retry(&rpc_response_error(-32016))); // min context slot not reached
+    assert!(should_retry(&rpc_response_error(-32004)));
+    assert!(should_retry(&rpc_response_error(-32005)));
+    assert!(should_retry(&rpc_response_error(-32014)));
+    assert!(should_retry(&rpc_response_error(-32016)));
 }
 
 /// A request the server rejected on its merits will be rejected again.
@@ -137,9 +137,9 @@ fn a_malformed_response_is_not_retried() {
     )));
 }
 
-/// An HTTP status is the server's answer, and `HttpSender` funnels every non-2xx
-/// through the `Reqwest` arm — so this table is what stops a rotated key from
-/// being retried as though the node were busy.
+/// An HTTP status is the server's answer, and `HttpSender` funnels every
+/// non-2xx through the `Reqwest` arm. This table is what stops a rotated key
+/// from being retried as though the node were busy.
 #[test]
 fn only_the_later_statuses_are_retried() {
     for status in [408, 429, 500, 502, 503, 504] {

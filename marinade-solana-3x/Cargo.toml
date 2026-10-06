@@ -1,10 +1,9 @@
 [package]
 name = "marinade-solana-3x"
-version = "0.1.0"
+version.workspace = true
 description = "Solana RPC surface for the 3.x band: stake-account authority filters, RPC retry, call timing and a read-through TTL cache"
 edition.workspace = true
 rust-version.workspace = true
-license-file = "LICENSE"
 publish.workspace = true
 repository.workspace = true
 readme = "README.md"
@@ -30,16 +29,17 @@ rpc = [
     "dep:solana-account",
     "dep:solana-epoch-info",
     "dep:solana-rpc-client",
+    "dep:tokio",
 ]
 
-# The band split is mandatory — one crate cannot depend on both solana majors —
-# and a consumer may depend on both this crate and marinade-solana-2x at once.
+# The 3.x band only. A consumer may depend on both this crate and
+# marinade-solana-2x at once.
 #
 # `solana-rpc-client-api` rather than `solana-client`: it is the crate that
 # defines these types, `solana_client::{rpc_filter, client_error}` are re-exports
 # of it, and donors already import it under both spellings.
 [dependencies]
-marinade-solana-utils = { version = "0.1.0", path = "../marinade-solana-utils" }
+marinade-solana-utils = { path = "../marinade-solana-utils" }
 serde = { version = "1.0", features = ["derive"] }
 solana-pubkey = "3"
 solana-rpc-client-api = "3.0"
@@ -54,11 +54,26 @@ solana-epoch-info = { version = "3", optional = true }
 # `default-features = false` drops the `spinner` feature and its indicatif
 # dependency; nothing here confirms a transaction with a progress bar.
 solana-rpc-client = { version = "3.1", default-features = false, optional = true }
+# `rt` only: `TtlCache` spawns a cached fetch so a caller cancelling its own
+# wait cannot abort the fetch moka is tracking as the key's owner. Already in
+# the tree the moment `solana-rpc-client`'s reqwest is: this just names it.
+tokio = { version = "1", default-features = false, features = ["rt"], optional = true }
 
 [dev-dependencies]
 # The leak test wraps the error the way an anyhow-using consumer would.
 anyhow = "1.0"
+# `solana-stake-interface` serializes a real `StakeStateV2` for
+# `tests/stake_layout.rs`. 2.0 is the release that shares this crate's
+# `solana-pubkey` 3.x pin, and the `rpc` feature's `solana-rpc-client` already
+# pulls it in through `solana-account-decoder`, so it costs the lock nothing.
+# It is a preference rather than a constraint: 3.1 resolves too, because
+# `solana-pubkey` 3.x and 4.x are both re-exports of `solana-address` and 4.2.1
+# is already here under `solana-rpc-client-api`. Nothing shipped depends on
+# either, and a dev-dependency never reaches a consumer's graph, so the `borsh`
+# feature stays inside this crate's tests.
+borsh = "1"
 futures-util = "0.3"
 serde_json = "1.0"
+solana-stake-interface = { version = "2.0", features = ["borsh"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }
 tracing-subscriber = "0.3"

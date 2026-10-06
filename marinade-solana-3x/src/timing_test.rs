@@ -77,7 +77,7 @@ async fn delegates_the_transport_stats_and_the_url() {
 }
 
 /// A zero threshold makes every call slow, which is the only way a test reaches
-/// the logging branch — and the response must survive it unchanged.
+/// the logging branch. The response has to survive it unchanged.
 #[tokio::test]
 async fn a_slow_call_still_returns_its_response() {
     let calls = Arc::new(AtomicUsize::new(0));
@@ -97,9 +97,9 @@ async fn a_slow_call_still_returns_its_response() {
     assert_eq!(calls.load(Ordering::Relaxed), 1);
 }
 
-/// Every event the wrapper emits, rendered field by field — the only way to tell
-/// a threshold that fires from one that was deleted, since neither shows up in
-/// the value `send` returns.
+/// Every event the wrapper emits, rendered field by field. That is the only way
+/// to tell a threshold that fires from one that was deleted, since neither
+/// shows up in the value `send` returns.
 #[derive(Clone, Default)]
 struct RecordedEvents {
     rendered: Arc<Mutex<Vec<String>>>,
