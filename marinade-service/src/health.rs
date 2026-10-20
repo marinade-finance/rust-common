@@ -1,10 +1,10 @@
 //! Component health, aggregated into a liveness and a readiness answer.
 //!
-//! Serve them at `/health/live` and `/health/ready`, which is the org
-//! convention, with `200` from liveness and `200` or `503` from readiness off
-//! [`SystemHealth::status`]. There is no router here, because the path prefix is
-//! the consumer's own namespacing, so each consumer wires its own two `.route()`
-//! calls.
+//! Serve them at `/healthz` and `/readyz`, the platform's probe paths, with
+//! `200` from liveness and `200` or `503` from readiness off
+//! [`SystemHealth::status`]. The `ops` feature's router does exactly that, next
+//! to `/metrics`; a service with its own router wires the two `.route()` calls
+//! itself.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -183,6 +183,12 @@ impl HealthHandle {
         if was_unhealthy {
             tracing::trace!(component = %self.component_name, "Component is healthy");
         }
+    }
+
+    /// Not ready before a first check has answered, so no failure is logged.
+    #[cfg(feature = "ops")]
+    pub(crate) fn mark_pending(&self) {
+        self.health_flag.store(false, Ordering::Relaxed);
     }
 
     /// It takes no argument. The handle already carries the component name and

@@ -10,6 +10,31 @@ actually resolves: it reads a version, it does not fetch one. A release here is 
 version bump, a section below, and a commit. Nothing is tagged. CLAUDE.md says
 why.
 
+## 0.5.0 — 2026-10-16
+
+### Added
+
+- `marinade-service` — feature `ops`: the ops listener a worker serves on
+  `0.0.0.0:9000`. `ops_router` answers `/healthz` (`200`, no body),
+  `/readyz` (`200` or `503`, the `SystemHealth` JSON) and `/metrics`;
+  `serve_ops` runs it until a shutdown future resolves; `install_metrics`
+  installs the process-wide `metrics` recorder, records
+  `<service>_build_info{version}` and returns its 5 s upkeep as a future the
+  caller runs; `run_probe` returns a future that re-checks an idle
+  dependency on an interval with a 3 s timeout, and the component is not ready
+  until the first check passes.
+- `marinade-apm` — `ApmConfig` gains `log_directives`, comma-separated
+  per-target overrides on top of `log_level` that refuse a directive that does
+  not parse, and `log_format`, `LogFormat::Plain` or `LogFormat::Json`. A
+  struct literal must name both: `log_directives: ""` and
+  `log_format: LogFormat::Plain` keep the old output. The `env-filter` and
+  `json` features of `tracing-subscriber` take the tree from 115 crates to 123.
+
+### Changed
+
+- Health endpoints are `/healthz` and `/readyz`, the default probe paths of the
+  `mnde-app` chart, in place of `/health/live` and `/health/ready`.
+
 ## 0.4.1 — 2026-10-05
 
 ### Fixed

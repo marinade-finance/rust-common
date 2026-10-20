@@ -5,10 +5,44 @@ use opentelemetry::trace::{Tracer, TracerProvider};
 use opentelemetry_sdk::trace::{InMemorySpanExporter, SdkTracerProvider};
 use tracing_subscriber::prelude::*;
 
+use std::io::Write;
+use std::sync::Arc;
+
+use tracing_subscriber::fmt::MakeWriter;
+
 use crate::{
-    ApmConfig, TracingGuard, build_span_export_layer, build_tracing_registry,
-    install_flush_on_panic, setup_apm_tracing,
+    ApmConfig, LogFormat, TracingGuard, build_filter, build_span_export_layer,
+    build_tracing_registry, install_flush_on_panic, setup_apm_tracing,
 };
+
+/// An in-memory stderr, so a test reads exactly the lines its subscriber wrote.
+#[derive(Clone, Default)]
+struct Captured(Arc<Mutex<Vec<u8>>>);
+
+impl Captured {
+    fn text(&self) -> String {
+        String::from_utf8(self.0.lock().unwrap().clone()).unwrap()
+    }
+}
+
+impl Write for Captured {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl<'a> MakeWriter<'a> for Captured {
+    type Writer = Captured;
+
+    fn make_writer(&'a self) -> Self::Writer {
+        self.clone()
+    }
+}
 
 /// The panic hook is process-global, so the two tests that swap it take turns.
 /// A failed assertion poisons this and the other test would fail on the lock
@@ -20,6 +54,8 @@ fn base_config() -> ApmConfig<'static> {
     ApmConfig {
         service_name: "marinade-apm-test",
         log_level: "info",
+        log_directives: "",
+        log_format: LogFormat::Plain,
         apm_url: "",
         apm_token: "",
     }
@@ -298,7 +334,7 @@ fn a_span_exports_the_events_at_warn_and_above_and_no_others() {
     let provider = SdkTracerProvider::builder()
         .with_batch_exporter(exporter.clone())
         .build();
-    let subscriber = build_tracing_registry("trace")
+    let subscriber = build_tracing_registry("trace", "", LogFormat::Plain, std::io::sink)
         .expect("'trace' is a log level")
         .with(build_span_export_layer(provider.tracer("span-filter-test")));
 
@@ -328,4 +364,78 @@ fn a_span_exports_the_events_at_warn_and_above_and_no_others() {
         ["ERROR", "WARN"],
         "the exported span carries the wrong events"
     );
+}
+
+#[test]
+fn a_directive_opens_one_target_and_holds_the_rest_at_the_level() {
+    let captured = Captured::default();
+    let subscriber =
+        build_tracing_registry("info", "chatty=debug, ", LogFormat::Plain, captured.clone())
+            .expect("the directive parses");
+
+    tracing::subscriber::with_default(subscriber, || {
+        tracing::debug!(target: "chatty", "debug from the opened target");
+        tracing::debug!(target: "quiet", "debug from another target");
+        tracing::info!(target: "quiet", "info from another target");
+    });
+
+    let text = captured.text();
+    assert!(text.contains("debug from the opened target"), "{text}");
+    assert!(text.contains("info from another target"), "{text}");
+    assert!(!text.contains("debug from another target"), "{text}");
+}
+
+#[test]
+fn json_output_is_one_object_per_event() {
+    let captured = Captured::default();
+    let subscriber = build_tracing_registry("info", "", LogFormat::Json, captured.clone())
+        .expect("'info' is a log level");
+
+    tracing::subscriber::with_default(subscriber, || {
+        tracing::info!(target: "svc", wallet_count = 3, "first");
+        tracing::warn!(target: "svc", "second");
+    });
+
+    let events: Vec<serde_json::Value> = captured
+        .text()
+        .lines()
+        .map(|line| serde_json::from_str(line).expect("each line is one JSON object"))
+        .collect();
+    let [first, second] = events.as_slice() else {
+        panic!("two events were written, {} lines came out", events.len());
+    };
+    assert_eq!(first["level"], "INFO");
+    assert_eq!(first["target"], "svc");
+    assert_eq!(first["fields"]["message"], "first");
+    assert_eq!(first["fields"]["wallet_count"], 3);
+    assert_eq!(second["level"], "WARN");
+}
+
+#[test]
+fn an_unparseable_directive_is_an_error_naming_it() {
+    let Err(err) = build_filter("info", "fine=debug,broken=shouting") else {
+        panic!("'shouting' is not a level");
+    };
+
+    assert!(format!("{err:#}").contains("broken=shouting"), "{err:#}");
+}
+
+#[test]
+fn a_bare_level_in_the_directives_is_refused_rather_than_replacing_the_level() {
+    let Err(err) = build_filter("debug", "hyper=warn,warn") else {
+        panic!("a bare `warn` would override log_level for every target");
+    };
+
+    assert!(format!("{err:#}").contains("`warn`"), "{err:#}");
+    assert!(build_filter("debug", "hyper=warn,tower_http").is_ok());
+}
+
+#[test]
+fn a_log_format_parses_from_the_template_spelling() {
+    assert_eq!("plain".parse::<LogFormat>().unwrap(), LogFormat::Plain);
+    assert_eq!("json".parse::<LogFormat>().unwrap(), LogFormat::Json);
+    assert_eq!(LogFormat::default(), LogFormat::Plain);
+
+    let err = "pretty".parse::<LogFormat>().unwrap_err();
+    assert!(err.to_string().contains("pretty"), "{err}");
 }

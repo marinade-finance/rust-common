@@ -19,9 +19,21 @@ doesn't supervise.
 The `health` feature adds a `HealthRegistry`: components register as critical
 or not, readiness aggregates only the critical ones (so a registry with
 nothing critical registered is never ready), and liveness just answers
-healthy as long as the process can respond at all. Serve them at
-`/health/live` and `/health/ready` — the org convention — there's no router
-here, that part is yours.
+healthy as long as the process can respond at all. Serve them at `/healthz`
+and `/readyz`, the default probe paths of the platform's `mnde-app` chart.
+
+The `ops` feature is that wiring for a worker, which has no API of its own:
+`ops_router` answers `/healthz` (`200`, no body, never a dependency check),
+`/readyz` (`200` or `503`, the `SystemHealth` as JSON) and `/metrics` (the
+Prometheus text of the process-wide `metrics` recorder), and `serve_ops` runs
+it on `0.0.0.0:9000` until a shutdown future resolves. `install_metrics`
+installs that recorder, records `<service>_build_info{version}`, with `-`
+written as `_`, and hands back its upkeep, which runs every 5 s; `run_probe`
+re-checks an idle dependency on an interval, with a 3 s timeout, and sets its
+health handle from the answer — not ready until the first check passes. Both
+return a future that never ends and spawn nothing, so the caller owns them:
+spawn them or make them `select!` arms, never `join!` them with tasks that end
+at shutdown.
 
 The `auth` feature adds `JwtAuth`, which mints and verifies HS256 bearer
 tokens for an operator surface. A token carries one scope, `read` or `write`,

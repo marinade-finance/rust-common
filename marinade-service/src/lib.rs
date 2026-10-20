@@ -14,9 +14,10 @@
 //! | `health` | `dashmap`, `serde` | `health` |
 //! | `auth` | `jsonwebtoken`, `serde` | `auth` |
 //! | `axum` | `axum`, and `auth` | `auth_axum` |
+//! | `ops` | `axum`, `metrics`, `metrics-exporter-prometheus`, and `health` | `ops` |
 //!
-//! Serve the registry at `/health/live` and `/health/ready`, which is the org
-//! convention.
+//! The registry answers `/healthz` and `/readyz`, the platform's probe paths;
+//! `ops` serves them with `/metrics` on one listener.
 
 #[cfg(feature = "auth")]
 pub mod auth;
@@ -24,6 +25,8 @@ pub mod auth;
 pub mod auth_axum;
 #[cfg(feature = "health")]
 pub mod health;
+#[cfg(feature = "ops")]
+pub mod ops;
 pub mod panic_hook;
 pub mod shutdown;
 pub mod tasks;
@@ -45,6 +48,8 @@ mod auth_axum_test;
 mod auth_test;
 #[cfg(all(test, feature = "health"))]
 mod health_test;
+#[cfg(all(test, feature = "ops"))]
+mod ops_test;
 #[cfg(test)]
 mod panic_hook_test;
 #[cfg(test)]

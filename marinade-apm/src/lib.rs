@@ -8,14 +8,13 @@
 //! because cargo unifies features across a dependency graph. An `apm` feature
 //! there would mean one consumer switching it on switches it on for everyone
 //! else in the same build, and they would all pay for the opentelemetry, OTLP,
-//! reqwest and rustls trees. That is 115 crates, where `marinade-service` on
+//! reqwest and rustls trees. That is 123 crates, where `marinade-service` on
 //! its own is 18. Nobody has to build a crate they do not depend on, so
 //! splitting it is the only thing that lets a service say no. A service that
 //! wants both takes both.
 //!
 //! It exports spans and nothing else. There is no meter provider and no
-//! metrics endpoint, so a service that wants RED or USE metrics wires up its
-//! own.
+//! metrics endpoint here; `marinade-service`'s `ops` feature serves `/metrics`.
 //!
 //! [`setup_apm_tracing`] installs the global subscriber, the span pipeline and
 //! a panic hook that flushes the batch. It returns a [`TracingGuard`] that
@@ -23,6 +22,7 @@
 
 use std::str::FromStr;
 
+use anyhow::Context;
 use anyhow::Result;
 use opentelemetry::KeyValue;
 use opentelemetry::trace::TracerProvider;
@@ -31,10 +31,34 @@ use opentelemetry_otlp::WithHttpConfig;
 use opentelemetry_sdk::Resource;
 use opentelemetry_sdk::trace::{SdkTracer, SdkTracerProvider};
 use tracing::Subscriber;
-use tracing_subscriber::Layer;
-use tracing_subscriber::filter::LevelFilter;
+use tracing_subscriber::filter::{EnvFilter, LevelFilter};
+use tracing_subscriber::fmt::MakeWriter;
 use tracing_subscriber::prelude::*;
 use tracing_subscriber::registry::{LookupSpan, Registry};
+use tracing_subscriber::{Layer, fmt};
+
+/// How a log line is written to stderr.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum LogFormat {
+    /// One human-readable line per event.
+    #[default]
+    Plain,
+    /// One JSON object per event, for a collector that parses fields.
+    Json,
+}
+
+impl FromStr for LogFormat {
+    type Err = anyhow::Error;
+
+    /// `plain` or `json`, the values of rust-template's `LOG_OUTPUT`.
+    fn from_str(value: &str) -> Result<Self> {
+        match value {
+            "plain" => Ok(Self::Plain),
+            "json" => Ok(Self::Json),
+            other => anyhow::bail!("log format `{other}` is neither `plain` nor `json`"),
+        }
+    }
+}
 
 /// Flushes the span batch when it drops.
 ///
@@ -77,8 +101,14 @@ impl Drop for TracingGuard {
 pub struct ApmConfig<'a> {
     /// Names the OTLP resource and the tracer.
     pub service_name: &'a str,
-    /// `error` … `trace`, or `off`; parsed by `tracing-subscriber`.
+    /// `error` … `trace`, or `off`; parsed by `tracing-subscriber`. It and
+    /// `log_directives` decide which spans are exported, not only what stderr shows.
     pub log_level: &'a str,
+    /// Comma-separated per-target overrides on top of `log_level`, such as
+    /// `hyper=warn,my_service=debug`. Empty leaves `log_level` alone; a bare
+    /// level with no target is refused.
+    pub log_directives: &'a str,
+    pub log_format: LogFormat,
     /// The OTLP HTTP endpoint. Must be `https` alongside a live token.
     pub apm_url: &'a str,
     /// The ingest token. Empty turns span export off, so a value read straight
@@ -108,6 +138,8 @@ pub fn setup_apm_tracing(config: ApmConfig<'_>) -> Result<TracingGuard> {
     let ApmConfig {
         service_name,
         log_level,
+        log_directives,
+        log_format,
         apm_url,
         ..
     } = config;
@@ -124,7 +156,8 @@ pub fn setup_apm_tracing(config: ApmConfig<'_>) -> Result<TracingGuard> {
          the Authorization header and send spans unauthenticated"
     );
 
-    let _guard = build_tracing_registry(log_level)?.set_default();
+    let _guard = build_tracing_registry(log_level, log_directives, log_format, std::io::stderr)?
+        .set_default();
 
     let otel_tracer_provider = SdkTracerProvider::builder().with_resource(
         Resource::builder()
@@ -147,9 +180,10 @@ pub fn setup_apm_tracing(config: ApmConfig<'_>) -> Result<TracingGuard> {
         otel_tracer_provider.with_batch_exporter(otlp_exporter)
     };
     let otel_tracer_provider = otel_tracer_provider.build();
-    let logger = build_tracing_registry(log_level)?.with(build_span_export_layer(
-        otel_tracer_provider.tracer(service_name.to_string()),
-    ));
+    let logger = build_tracing_registry(log_level, log_directives, log_format, std::io::stderr)?
+        .with(build_span_export_layer(
+            otel_tracer_provider.tracer(service_name.to_string()),
+        ));
 
     tracing::subscriber::set_global_default(logger)?;
     // This goes after the subscriber is installed, never before. If
@@ -223,20 +257,58 @@ where
         }))
 }
 
-fn build_tracing_registry(log_level: &str) -> Result<impl Subscriber + for<'a> LookupSpan<'a>> {
+fn build_tracing_registry<W>(
+    log_level: &str,
+    log_directives: &str,
+    log_format: LogFormat,
+    writer: W,
+) -> Result<impl Subscriber + for<'a> LookupSpan<'a>>
+where
+    W: for<'w> MakeWriter<'w> + Send + Sync + 'static,
+{
     let base = Registry::default()
-        .with(LevelFilter::from_str(log_level)?)
+        .with(build_filter(log_level, log_directives)?)
         .with(tracing_error::ErrorLayer::default())
-        .with(
-            tracing_subscriber::fmt::layer()
-                .with_writer(std::io::stderr)
-                .with_ansi(false)
-                .with_target(true)
-                .with_file(true)
-                .with_line_number(true)
-                .with_thread_names(true),
-        );
+        .with(build_fmt_layer(log_format, writer));
     Ok(base)
+}
+
+fn build_filter(log_level: &str, log_directives: &str) -> Result<EnvFilter> {
+    let mut filter = EnvFilter::default().add_directive(LevelFilter::from_str(log_level)?.into());
+    for directive in log_directives
+        .split(',')
+        .map(str::trim)
+        .filter(|directive| !directive.is_empty())
+    {
+        anyhow::ensure!(
+            LevelFilter::from_str(directive).is_err(),
+            "log directive `{directive}` names no target; the default level is log_level"
+        );
+        filter = filter.add_directive(
+            directive
+                .parse()
+                .with_context(|| format!("log directive `{directive}` does not parse"))?,
+        );
+    }
+    Ok(filter)
+}
+
+fn build_fmt_layer<S, W>(log_format: LogFormat, writer: W) -> Box<dyn Layer<S> + Send + Sync>
+where
+    S: Subscriber + for<'a> LookupSpan<'a>,
+    W: for<'w> MakeWriter<'w> + Send + Sync + 'static,
+{
+    let layer = fmt::layer()
+        .with_writer(writer)
+        .with_ansi(false)
+        .with_target(true)
+        .with_file(true)
+        .with_line_number(true)
+        .with_thread_names(true);
+    match log_format {
+        LogFormat::Plain => layer.boxed(),
+        LogFormat::Json => layer.json().boxed(),
+    }
 }
 
 #[cfg(test)]

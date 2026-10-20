@@ -14,7 +14,7 @@ feature on switches it on for every consumer in that build and none of them can
 switch it back off. Taking a crate costs its own graph and nothing else, which
 is the only way to hand a consumer a tree it can decline. That is what puts span
 export in `marinade-apm` rather than behind a feature on `marinade-service`:
-`marinade-service` resolves 18 crates, `marinade-apm` resolves 115, and only a
+`marinade-service` resolves 18 crates, `marinade-apm` resolves 123, and only a
 service that exports spans names it.
 
 The existing feature gates (`health`/`auth`/`axum`, `json`/`redact`, `rpc`) are

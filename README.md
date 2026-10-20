@@ -48,6 +48,7 @@ not a feature.
 | `marinade-service` | `health` | dashmap, serde | `health::{HealthRegistry, HealthHandle, SystemHealth, HealthStatus}` |
 | `marinade-service` | `auth` | jsonwebtoken, serde | `auth::{JwtAuth, Claims, Capability, Read, Write, AuthError}` |
 | `marinade-service` | `axum` | axum, and `auth` | `auth_axum::{Auth, ProvideJwtAuth, AuthRejection}` |
+| `marinade-service` | `ops` | axum, metrics, metrics-exporter-prometheus, and `health` | `ops::{OpsConfig, ops_router, serve_ops, install_metrics, run_probe}` |
 | `marinade-solana-3x` | `rpc` | solana-rpc-client, moka, async-trait, serde_json, solana-account, solana-epoch-info, tokio | `timing::TimedRpcSender`, `cache::RpcCache` |
 
 None of them is on by default. `marinade-utils` with nothing enabled has zero
@@ -121,7 +122,7 @@ the rest, and nothing in this repository's build can show you what you get:
 - gcp-bigquery-client 0.28, if you take `marinade-bigquery`. It re-exports the
   client at its crate root so a caller names one version of those types, which
   also means you cannot move past 0.28 until this crate does.
-- The opentelemetry 0.32 stack, if you take `marinade-apm` — 115 crates,
+- The opentelemetry 0.32 stack, if you take `marinade-apm` — 123 crates,
   reqwest and rustls among them, and that exact opentelemetry generation.
 - Both `five8` majors side by side, if you span the bands. That resolves; a
   scratch consumer holding its own lockfile confirmed it, which is the only
@@ -164,14 +165,17 @@ convention rather than a module.
   directly. Both already take typed arguments and do the whole job — buffer
   creation, chunked writes, deploy, and the authority handoff — so a Marinade
   wrapper would hide no magic number and remove no boilerplate.
-- Metrics belong to the consumer. `marinade-apm` exports spans and nothing
-  else: no meter provider, no RED or USE instrumentation, no `/metrics`
-  endpoint anywhere here. A service that wants those wires its own, and a second
-  consumer wanting the same shape is what would change that.
-- Health endpoints are `/health/live` and `/health/ready`, answering `200` from
-  liveness and `200` or `503` from readiness off `SystemHealth::status`.
-  `marinade-service` owns the registry and the body; the routes stay with the
-  consumer, which owns its own path prefix.
+- Metric definitions belong to the consumer. `marinade-service`'s `ops`
+  feature ships the plumbing every worker had rebuilt — native-staking,
+  waypoint, manifold and the operator bot each serve the same `/metrics`
+  beside their probes — and records only `<service>_build_info`. Names follow
+  `<service>_<name>`, with `_total` on counters and `_seconds` on durations.
+  `marinade-apm` stays spans-only.
+- Health endpoints are `/healthz` and `/readyz`, the default probe paths of the
+  platform's `mnde-app` chart, answering `200` from liveness and `200` or `503`
+  from readiness off `SystemHealth::status`. `marinade-service` owns the
+  registry and the body, and its `ops` router serves both with `/metrics` on
+  `0.0.0.0:9000`.
 
 ## Still open
 

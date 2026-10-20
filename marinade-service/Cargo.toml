@@ -1,7 +1,7 @@
 [package]
 name = "marinade-service"
 version.workspace = true
-description = "Marinade service process lifecycle: panic hook, graceful shutdown, task joining, health, operator auth"
+description = "Marinade service process lifecycle: panic hook, graceful shutdown, task joining, health, ops listener, operator auth"
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
@@ -21,6 +21,17 @@ workspace = true
 health = ["dep:dashmap", "dep:serde"]
 auth = ["dep:jsonwebtoken", "dep:serde"]
 axum = ["auth", "dep:axum"]
+ops = [
+    "health",
+    "dep:axum",
+    "axum?/http1",
+    "axum?/json",
+    "axum?/tokio",
+    "dep:metrics",
+    "dep:metrics-exporter-prometheus",
+    "tokio/net",
+    "tokio/time",
+]
 
 # Nothing here reaches past tokio and `tracing`. The OTLP exporter's tree lives
 # in `marinade-apm`, so a consumer that came for the panic hook resolves
@@ -34,6 +45,10 @@ tracing = "0.1"
 # consumer's own axum dependency decides the rest.
 axum = { version = "0.8", default-features = false, optional = true }
 dashmap = { version = "6.1", optional = true }
+metrics = { version = "0.24", optional = true }
+# Without the push gateway and the HTTP listener: `/metrics` is served by the
+# ops router, so only the recorder and its handle are needed.
+metrics-exporter-prometheus = { version = "0.16", default-features = false, optional = true }
 # There is no default provider. The crate ships none unless exactly one is
 # named, and without it every sign and verify panics at runtime. `aws_lc_rs`
 # rather than `rust_crypto`, because the pure-Rust set pulls `rsa`, whose
@@ -48,5 +63,5 @@ serde = { version = "1.0", features = ["derive"], optional = true }
 axum = "0.8"
 libc = "0.2"
 serde_json = "1.0"
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "time"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "test-util", "time"] }
 tower = { version = "0.5", features = ["util"] }

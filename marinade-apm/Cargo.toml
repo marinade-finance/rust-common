@@ -37,10 +37,11 @@ opentelemetry_sdk = "0.32"
 tracing = "0.1"
 tracing-error = "0.2"
 tracing-opentelemetry = "0.33"
-tracing-subscriber = "0.3"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 
 [dev-dependencies]
 # `testing` carries `InMemorySpanExporter`, which is how the panic hook's flush
 # is asserted rather than assumed.
 opentelemetry_sdk = { version = "0.32", features = ["testing"] }
+serde_json = "1.0"
 tokio = { version = "1", features = ["macros", "rt"] }
