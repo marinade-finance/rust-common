@@ -62,3 +62,36 @@ let sender = TimedRpcSender::new(
 let rpc = Arc::new(RpcClient::new_sender(sender, RpcClientConfig::default()));
 let cache = RpcCache::new(rpc, Duration::from_secs(2));
 ```
+
+Behind the non-default `keypair` feature, `keypair::parse` loads a signer from
+solana-keygen's JSON byte array or from the path of its file, so a key mounted
+as a file stays out of the process environment. `keypair::deserialize` is the
+same as a serde `deserialize_with` function; a confique config takes it as
+`#[config(env = "OPERATOR_KEYPAIR", deserialize_with = marinade_solana_3x::keypair::deserialize)]`
+on a `Keypair` or an `Option<Keypair>` field. An error never repeats the input,
+not even as a path, since a mistyped secret would be printed as one.
+
+```toml
+[dependencies]
+marinade-solana-3x = { git = "ssh://git@github.com/marinade-finance/rust-common.git", rev = "<commit>", features = ["keypair"] }
+serde = { version = "1", features = ["derive"] }
+# The snippet below names the keypair crate directly; it is not re-exported.
+solana-keypair = "3"
+```
+
+```rust
+use marinade_solana_3x::keypair;
+use serde::Deserialize;
+use solana_keypair::{Keypair, Signer, write_keypair};
+
+#[derive(Deserialize)]
+pub struct Config {
+    #[serde(deserialize_with = "keypair::deserialize")]
+    pub operator: Keypair,
+}
+
+let generated = Keypair::new();
+let text = write_keypair(&generated, &mut Vec::new()).unwrap();
+let loaded = keypair::parse(&text).unwrap();
+assert_eq!(loaded.pubkey(), generated.pubkey());
+```

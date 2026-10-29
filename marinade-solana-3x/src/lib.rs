@@ -10,13 +10,17 @@
 //!
 //! [`filters`] is character-identical to the 2x crate's copy. [`retry`] has no
 //! 2x counterpart, and neither do `timing` and `cache`. Those two sit behind the
-//! non-default `rpc` feature, because they wrap a live `RpcClient`.
+//! non-default `rpc` feature, because they wrap a live `RpcClient`. `keypair`
+//! loads a signer from solana-keygen's JSON or its file, behind the non-default
+//! `keypair` feature.
 
 pub mod filters;
 pub mod retry;
 
 #[cfg(feature = "rpc")]
 pub mod cache;
+#[cfg(feature = "keypair")]
+pub mod keypair;
 #[cfg(feature = "rpc")]
 pub mod timing;
 
@@ -24,6 +28,8 @@ pub use crate::filters::stake_by_authority_filters;
 
 #[cfg(test)]
 mod filters_test;
+#[cfg(all(test, feature = "keypair"))]
+mod keypair_test;
 #[cfg(all(test, feature = "rpc"))]
 mod timing_test;
 

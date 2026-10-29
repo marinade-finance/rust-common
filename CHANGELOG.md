@@ -10,6 +10,18 @@ actually resolves: it reads a version, it does not fetch one. A release here is 
 version bump, a section below, and a commit. Nothing is tagged. CLAUDE.md says
 why.
 
+## 0.6.0 — 2026-10-27
+
+### Added
+
+- `marinade-solana-3x` — feature `keypair`: `keypair::parse` turns a string that
+  is solana-keygen's JSON byte array or the path of a keypair file into a
+  `solana_keypair::Keypair`, and `keypair::deserialize` is the same as a serde
+  `deserialize_with` function, which is how a confique config takes it on
+  `Keypair` and `Option<Keypair>` fields. A key mounted as a file stays out of
+  the process environment. An error never repeats the input, not even as a
+  path. Adds `solana-keypair`, which `rpc` already had in the lock.
+
 ## 0.5.0 — 2026-10-16
 
 ### Added
