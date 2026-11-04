@@ -8,11 +8,12 @@ use tracing_subscriber::prelude::*;
 use std::io::Write;
 use std::sync::Arc;
 
+use tracing_subscriber::filter::LevelFilter;
 use tracing_subscriber::fmt::MakeWriter;
 
 use crate::{
     ApmConfig, LogFormat, TracingGuard, build_filter, build_span_export_layer,
-    build_tracing_registry, install_flush_on_panic, setup_apm_tracing,
+    build_tracing_registry, install_flush_on_panic, proxy_var, setup_apm_tracing,
 };
 
 /// An in-memory stderr, so a test reads exactly the lines its subscriber wrote.
@@ -292,6 +293,75 @@ fn an_uppercase_https_scheme_passes_the_cleartext_gate() {
     assert!(err.to_string().to_lowercase().contains("level"), "{err}");
 }
 
+/// A loopback collector keeps the token on the host, so `http` passes the gate. What fails
+/// here is the setup that follows the check, and that is the assertion: the gate passed.
+#[test]
+fn a_token_over_loopback_http_passes_the_cleartext_gate() {
+    for apm_url in [
+        "http://127.0.0.1:4318/v1/traces",
+        "http://localhost/v1/traces",
+        "HTTP://[::1]:4318/v1/traces",
+        "http://LOCALHOST:4318",
+        "http://127.0.0.2:4318/v1/traces",
+    ] {
+        let config = ApmConfig {
+            log_level: "shouting",
+            apm_url,
+            apm_token: "an-apm-token",
+            ..base_config()
+        };
+
+        let Err(err) = setup_apm_tracing(config) else {
+            panic!("'shouting' is not a log level");
+        };
+
+        assert!(
+            err.to_string().to_lowercase().contains("level"),
+            "{apm_url}: {err}"
+        );
+    }
+}
+
+#[test]
+fn a_proxy_variable_is_found_and_an_empty_one_is_not() {
+    let only = |set: &'static str, value: &'static str| {
+        move |name: &str| (name == set).then(|| value.into())
+    };
+
+    assert_eq!(proxy_var(|_| None), None);
+    assert_eq!(proxy_var(only("HTTP_PROXY", "")), None);
+    assert_eq!(proxy_var(only("NO_PROXY", "localhost")), None);
+    for name in ["HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"] {
+        assert_eq!(proxy_var(only(name, "http://proxy:3128")), Some(name));
+    }
+}
+
+#[test]
+fn a_token_over_remote_http_is_still_rejected() {
+    for apm_url in [
+        "http://localhost.example.com/v1/traces",
+        "http://127.0.0.1.nip.io/v1/traces",
+        "http://10.0.0.1:4318/v1/traces",
+        "http://localhost@evil.example/v1/traces",
+        "http://[::1].evil.example/v1/traces",
+        "ftp://localhost/v1/traces",
+        "http://[::2]:4318/v1/traces",
+        "http://localhost:notaport/v1/traces",
+    ] {
+        let config = ApmConfig {
+            apm_url,
+            apm_token: "an-apm-token",
+            ..base_config()
+        };
+
+        let Err(err) = setup_apm_tracing(config) else {
+            panic!("{apm_url} carries the token in cleartext off the host");
+        };
+
+        assert!(err.to_string().contains("https"), "{apm_url}: {err}");
+    }
+}
+
 /// The live exporter branch, which every other case here steps around. A token
 /// over `https` reaches it, and the endpoint it builds with is `apm_url`. An
 /// unparseable URL is what asserts that, because the OTLP builder falls back to
@@ -421,21 +491,43 @@ fn an_unparseable_directive_is_an_error_naming_it() {
 }
 
 #[test]
-fn a_bare_level_in_the_directives_is_refused_rather_than_replacing_the_level() {
-    let Err(err) = build_filter("debug", "hyper=warn,warn") else {
-        panic!("a bare `warn` would override log_level for every target");
+fn a_bare_level_in_the_directives_replaces_the_level() {
+    let hint = |level: &str, directives: &str| {
+        build_filter(level, directives)
+            .unwrap()
+            .max_level_hint()
+            .unwrap()
     };
 
-    assert!(format!("{err:#}").contains("`warn`"), "{err:#}");
+    assert_eq!(hint("info", "debug"), LevelFilter::DEBUG);
+    assert_eq!(hint("debug", "hyper=warn,warn"), LevelFilter::WARN);
+    assert_eq!(hint("error", "debug,warn"), LevelFilter::WARN);
+    assert_eq!(hint("warn", "debug,hyper=trace"), LevelFilter::TRACE);
     assert!(build_filter("debug", "hyper=warn,tower_http").is_ok());
 }
 
 #[test]
 fn a_log_format_parses_from_the_template_spelling() {
     assert_eq!("plain".parse::<LogFormat>().unwrap(), LogFormat::Plain);
+    assert_eq!("pretty".parse::<LogFormat>().unwrap(), LogFormat::Pretty);
     assert_eq!("json".parse::<LogFormat>().unwrap(), LogFormat::Json);
     assert_eq!(LogFormat::default(), LogFormat::Plain);
 
-    let err = "pretty".parse::<LogFormat>().unwrap_err();
-    assert!(err.to_string().contains("pretty"), "{err}");
+    let err = "compact".parse::<LogFormat>().unwrap_err();
+    assert!(err.to_string().contains("compact"), "{err}");
+}
+
+#[test]
+fn pretty_output_carries_ansi_colour_and_plain_does_not() {
+    for (format, coloured) in [(LogFormat::Pretty, true), (LogFormat::Plain, false)] {
+        let captured = Captured::default();
+        let subscriber = build_tracing_registry("info", "", format, captured.clone())
+            .expect("'info' is a log level");
+
+        tracing::subscriber::with_default(subscriber, || tracing::info!("one event"));
+
+        let text = captured.text();
+        assert!(text.contains("one event"), "{text}");
+        assert_eq!(text.contains("\u{1b}["), coloured, "{format:?}: {text}");
+    }
 }

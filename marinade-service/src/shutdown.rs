@@ -2,13 +2,13 @@ use std::sync::OnceLock;
 
 use tokio::sync::watch;
 
-/// Flipped once, by the first signal to arrive, and never flipped back.
+/// How many SIGINT/SIGTERM have arrived; two that coalesce before the handler runs count once.
 ///
 /// The listener goes in once for the process rather than per call. Tokio's
 /// signal streams are edge-triggered, so a `Signal` created after a signal was
 /// delivered never sees it, and a fresh listener per call would lose any signal
 /// that landed while the caller was busy elsewhere.
-static SHUTDOWN: OnceLock<watch::Sender<bool>> = OnceLock::new();
+static SHUTDOWN: OnceLock<watch::Sender<u32>> = OnceLock::new();
 
 /// Resolves on Ctrl+C or SIGTERM, whichever arrives first, including one that
 /// arrived already.
@@ -40,55 +40,53 @@ static SHUTDOWN: OnceLock<watch::Sender<bool>> = OnceLock::new();
 /// nowhere to put one and failing to install a signal handler at startup is not
 /// something a process recovers from.
 pub async fn shutdown_signal() {
-    let mut shutting_down = subscribe();
-    // Reading the current value before waiting is what makes this answer for a
-    // signal that already arrived.
-    while !*shutting_down.borrow() {
-        if shutting_down.changed().await.is_err() {
-            // The sender lives in a static, so it cannot be dropped. If that
-            // ever changed, hanging a shutdown path on it would be the worse
-            // failure.
-            break;
-        }
-    }
+    signals_at_least(1).await;
+}
+
+/// Resolves once a second SIGINT/SIGTERM has arrived, so a drain can be raced against it.
+pub async fn second_signal() {
+    signals_at_least(2).await;
+}
+
+async fn signals_at_least(count: u32) {
+    // The sender is static; if it ever dropped, resolving beats hanging a shutdown path.
+    let _ = subscribe().wait_for(|seen| *seen >= count).await;
 }
 
 /// Installs the process-wide listener on first use and hands out a receiver.
-fn subscribe() -> watch::Receiver<bool> {
+fn subscribe() -> watch::Receiver<u32> {
     SHUTDOWN
         .get_or_init(|| {
-            let (signalled, _) = watch::channel(false);
-            tokio::spawn(wait_for_first_signal(signalled.clone()));
+            let (signalled, _) = watch::channel(0);
+            tokio::spawn(count_signals(signalled.clone()));
             signalled
         })
         .subscribe()
 }
 
-/// Waits for Ctrl+C or SIGTERM once, for the life of the process.
-async fn wait_for_first_signal(signalled: watch::Sender<bool>) {
-    let ctrl_c = async {
+/// Counts Ctrl+C and SIGTERM for the life of the process.
+#[cfg(unix)]
+async fn count_signals(signalled: watch::Sender<u32>) {
+    use tokio::signal::unix::{SignalKind, signal};
+
+    let mut interrupt = signal(SignalKind::interrupt()).expect("Failed to install Ctrl+C handler");
+    let mut terminate = signal(SignalKind::terminate()).expect("Failed to install signal handler");
+    loop {
+        tokio::select! {
+            Some(()) = interrupt.recv() => {},
+            Some(()) = terminate.recv() => {},
+            else => break,
+        }
+        signalled.send_modify(|seen| *seen += 1);
+    }
+}
+
+#[cfg(not(unix))]
+async fn count_signals(signalled: watch::Sender<u32>) {
+    loop {
         tokio::signal::ctrl_c()
             .await
             .expect("Failed to install Ctrl+C handler");
-    };
-
-    #[cfg(unix)]
-    let terminate = async {
-        tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
-            .expect("Failed to install signal handler")
-            .recv()
-            .await;
-    };
-
-    #[cfg(not(unix))]
-    let terminate = std::future::pending::<()>();
-
-    tokio::select! {
-        _ = ctrl_c => {},
-        _ = terminate => {},
+        signalled.send_modify(|seen| *seen += 1);
     }
-
-    // `send_replace` rather than `send`. With no receiver parked right now,
-    // `send` reports an error for a shutdown that really did happen.
-    signalled.send_replace(true);
 }

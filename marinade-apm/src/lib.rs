@@ -43,6 +43,8 @@ pub enum LogFormat {
     /// One human-readable line per event.
     #[default]
     Plain,
+    /// `Plain` with ANSI colour, for a terminal.
+    Pretty,
     /// One JSON object per event, for a collector that parses fields.
     Json,
 }
@@ -50,12 +52,13 @@ pub enum LogFormat {
 impl FromStr for LogFormat {
     type Err = anyhow::Error;
 
-    /// `plain` or `json`, the values of rust-template's `LOG_OUTPUT`.
+    /// `plain`, `pretty` or `json`, the values of rust-template's `LOG_OUTPUT`.
     fn from_str(value: &str) -> Result<Self> {
         match value {
             "plain" => Ok(Self::Plain),
+            "pretty" => Ok(Self::Pretty),
             "json" => Ok(Self::Json),
-            other => anyhow::bail!("log format `{other}` is neither `plain` nor `json`"),
+            other => anyhow::bail!("log format `{other}` is none of `plain`, `pretty` or `json`"),
         }
     }
 }
@@ -106,10 +109,10 @@ pub struct ApmConfig<'a> {
     pub log_level: &'a str,
     /// Comma-separated per-target overrides on top of `log_level`, such as
     /// `hyper=warn,my_service=debug`. Empty leaves `log_level` alone; a bare
-    /// level with no target is refused.
+    /// level with no target replaces it, the last one winning.
     pub log_directives: &'a str,
     pub log_format: LogFormat,
-    /// The OTLP HTTP endpoint. Must be `https` alongside a live token.
+    /// The OTLP HTTP endpoint. Must be `https`, or `http` to a loopback host, alongside a live token.
     pub apm_url: &'a str,
     /// The ingest token. Empty turns span export off, so a value read straight
     /// from a config file needs no `Option` around it. Surrounding whitespace
@@ -127,8 +130,10 @@ pub struct ApmConfig<'a> {
 /// Logs still go to stderr. There is no `Option` in the signature because the
 /// empty string is already the off switch.
 ///
-/// A live token over a non-`https` `apm_url` returns an error. Nothing has been
-/// sent by the time it is raised, so the token never reaches the wire.
+/// A live token over a non-`https` `apm_url` returns an error, unless it is loopback `http`
+/// with no `HTTP_PROXY` or `ALL_PROXY` set. Nothing has been sent by the time it is raised,
+/// so the token never reaches the wire. Only those variables are checked: where reqwest's
+/// `system-proxy` feature is on, a macOS or Windows system proxy still receives the token.
 ///
 /// A token that cannot be an HTTP header value, such as one with a newline
 /// inside it, also returns an error. The exporter drops a header it cannot
@@ -145,10 +150,19 @@ pub fn setup_apm_tracing(config: ApmConfig<'_>) -> Result<TracingGuard> {
     } = config;
     let apm_token = config.apm_token.trim();
     anyhow::ensure!(
-        apm_token.is_empty() || is_https(apm_url),
-        "apm_url must be an https endpoint when an apm_token is set: cleartext \
-         would put the token on the wire"
+        apm_token.is_empty() || is_https(apm_url) || is_loopback_http(apm_url),
+        "apm_url must be an https endpoint, or a loopback http one, when an apm_token \
+         is set: cleartext would put the token on the wire"
     );
+    if !apm_token.is_empty()
+        && !is_https(apm_url)
+        && let Some(proxy_var) = proxy_var(|name| std::env::var_os(name))
+    {
+        anyhow::bail!(
+            "apm_url is loopback http but {proxy_var} is set: the exporter would send \
+             the token to that proxy in cleartext"
+        );
+    }
     let authorization = format!("Bearer {apm_token}");
     anyhow::ensure!(
         http::HeaderValue::from_str(&authorization).is_ok(),
@@ -233,6 +247,34 @@ fn is_https(apm_url: &str) -> bool {
         .is_some_and(|scheme| scheme.eq_ignore_ascii_case("https://"))
 }
 
+/// The first set variable reqwest takes an `http` proxy from; `NO_PROXY` is not consulted.
+fn proxy_var(env: impl Fn(&str) -> Option<std::ffi::OsString>) -> Option<&'static str> {
+    ["HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"]
+        .into_iter()
+        .find(|name| env(name).is_some_and(|value| !value.is_empty()))
+}
+
+/// `http://` to `localhost` or a loopback IP, where the token never leaves the host.
+fn is_loopback_http(apm_url: &str) -> bool {
+    let Ok(uri) = apm_url.parse::<http::Uri>() else {
+        return false;
+    };
+    let Some(authority) = uri.authority() else {
+        return false;
+    };
+    let host = authority.host();
+    // http::Uri takes `[::1].evil.example` as host `[::1]`; only a port may follow the host.
+    let after_host = authority.as_str().strip_prefix(host);
+    uri.scheme() == Some(&http::uri::Scheme::HTTP)
+        && after_host.is_some_and(|rest| rest.is_empty() || authority.port().is_some())
+        && (host.eq_ignore_ascii_case("localhost")
+            || host
+                .trim_start_matches('[')
+                .trim_end_matches(']')
+                .parse::<std::net::IpAddr>()
+                .is_ok_and(|ip| ip.is_loopback()))
+}
+
 fn build_span_export_layer<S>(tracer: SdkTracer) -> impl Layer<S>
 where
     S: Subscriber + for<'a> LookupSpan<'a>,
@@ -274,23 +316,26 @@ where
 }
 
 fn build_filter(log_level: &str, log_directives: &str) -> Result<EnvFilter> {
-    let mut filter = EnvFilter::default().add_directive(LevelFilter::from_str(log_level)?.into());
+    let mut level = LevelFilter::from_str(log_level)?;
+    let mut targets = Vec::new();
     for directive in log_directives
         .split(',')
         .map(str::trim)
         .filter(|directive| !directive.is_empty())
     {
-        anyhow::ensure!(
-            LevelFilter::from_str(directive).is_err(),
-            "log directive `{directive}` names no target; the default level is log_level"
-        );
-        filter = filter.add_directive(
-            directive
-                .parse()
-                .with_context(|| format!("log directive `{directive}` does not parse"))?,
-        );
+        match LevelFilter::from_str(directive) {
+            Ok(bare) => level = bare,
+            Err(_) => targets.push(
+                directive
+                    .parse()
+                    .with_context(|| format!("log directive `{directive}` does not parse"))?,
+            ),
+        }
     }
-    Ok(filter)
+    Ok(targets.into_iter().fold(
+        EnvFilter::default().add_directive(level.into()),
+        EnvFilter::add_directive,
+    ))
 }
 
 fn build_fmt_layer<S, W>(log_format: LogFormat, writer: W) -> Box<dyn Layer<S> + Send + Sync>
@@ -300,14 +345,14 @@ where
 {
     let layer = fmt::layer()
         .with_writer(writer)
-        .with_ansi(false)
         .with_target(true)
         .with_file(true)
         .with_line_number(true)
         .with_thread_names(true);
     match log_format {
-        LogFormat::Plain => layer.boxed(),
-        LogFormat::Json => layer.json().boxed(),
+        LogFormat::Plain => layer.with_ansi(false).boxed(),
+        LogFormat::Pretty => layer.with_ansi(true).boxed(),
+        LogFormat::Json => layer.with_ansi(false).json().boxed(),
     }
 }
 

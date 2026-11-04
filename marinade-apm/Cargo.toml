@@ -20,28 +20,27 @@ anyhow = "1.0"
 # Checks the `Authorization` value the way the exporter will encode it. The
 # OTLP stack already resolves it, so naming it adds no crate.
 http = "1"
-opentelemetry = "0.32"
+opentelemetry = "0.33"
 # `reqwest-blocking-client` alone enables no TLS backend, and reqwest then
 # refuses every `https` URI before it opens a connection — which is what an APM
 # endpoint is. The failure is quiet: `setup_apm_tracing` still returns `Ok` and
 # only the flush at shutdown says anything. `reqwest-rustls` takes the host's
-# root store; swap it for `reqwest-rustls-webpki-roots` on an image that ships
-# no `ca-certificates`.
-opentelemetry-otlp = { version = "0.32", default-features = false, features = [
+# root store, so the image needs `ca-certificates`.
+opentelemetry-otlp = { version = "0.33", default-features = false, features = [
     "trace",
     "http-proto",
     "reqwest-blocking-client",
     "reqwest-rustls",
 ] }
-opentelemetry_sdk = "0.32"
+opentelemetry_sdk = "0.33"
 tracing = "0.1"
 tracing-error = "0.2"
-tracing-opentelemetry = "0.33"
+tracing-opentelemetry = "0.34"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 
 [dev-dependencies]
 # `testing` carries `InMemorySpanExporter`, which is how the panic hook's flush
 # is asserted rather than assumed.
-opentelemetry_sdk = { version = "0.32", features = ["testing"] }
+opentelemetry_sdk = { version = "0.33", features = ["testing"] }
 serde_json = "1.0"
 tokio = { version = "1", features = ["macros", "rt"] }

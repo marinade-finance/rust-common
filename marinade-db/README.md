@@ -20,6 +20,20 @@ that connection dies isn't this crate's call to make — `exit(1)`, `exit(2)`,
 reconnect — so it hands you the task rather than swallowing it. A caller with
 no opinion writes `let (_driver, client) = …` and moves on.
 
+There is no reconnect. Treat the driver task finishing as fatal and exit, so
+Kubernetes restarts the pod, or connect per use the way a readiness ping can. A
+`Client` kept after its connection died answers every query with an error, and
+`/readyz` stays `503` while `/healthz` stays `200`, so nothing restarts it.
+
+Where the URL sets none, `connect_tls` sets `connect_timeout` 10 s,
+`tcp_user_timeout` 30 s and `keepalives_idle` 60 s, so a blackholed host or a
+half-open socket fails in seconds rather than in minutes. URL parameters win,
+except `0`: tokio-postgres reads `connect_timeout=0`, `tcp_user_timeout=0` and
+`keepalives_idle=0` as unset, so they cannot turn the defaults off, and a
+`keepalives_idle` of exactly 7200, the driver's own default, also becomes 60 s.
+`keepalives=0` still turns keepalives off. The connect timeout needs a Tokio
+runtime with the time driver enabled.
+
 ```toml
 [dependencies]
 marinade-db = { git = "ssh://git@github.com/marinade-finance/rust-common.git", rev = "<commit>" }
@@ -52,12 +66,14 @@ use marinade_db::connect_tls;
 
 struct HealthHandle;
 impl HealthHandle {
+    fn mark_healthy(&self) {}
     fn mark_unhealthy(&self) {}
 }
 
-async fn connect_and_watch(postgres: HealthHandle) -> Result<()> {
+async fn connect_and_watch(postgres: HealthHandle) -> Result<tokio_postgres::Client> {
     let (driver, client) =
         connect_tls("postgres://user@host/db", "/etc/ssl/ca.pem").await?;
+    postgres.mark_healthy();
     tokio::spawn(async move {
         // A clean close, a driver error, a panicked task — every way this await
         // ends is the connection ending, and readiness has to hear about all
@@ -65,8 +81,8 @@ async fn connect_and_watch(postgres: HealthHandle) -> Result<()> {
         let _ended = driver.await;
         postgres.mark_unhealthy();
     });
-    let _ = client;
-    Ok(())
+    // Dropping the client ends the connection, so the service keeps it.
+    Ok(client)
 }
 ```
 

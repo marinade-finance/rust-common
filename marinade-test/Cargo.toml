@@ -7,14 +7,19 @@ rust-version.workspace = true
 publish.workspace = true
 repository.workspace = true
 readme = "README.md"
-keywords = ["marinade", "testing", "testcontainers", "redis", "integration"]
+keywords = ["marinade", "testing", "testcontainers", "redis", "postgres"]
 categories = ["development-tools::testing"]
 
 [lints]
 workspace = true
 
+[features]
+postgres = ["testcontainers-modules/postgres", "dep:openssl", "dep:tempfile"]
+
 # Take this as a dev-dependency only: nothing here belongs in a shipped binary.
 [dependencies]
+openssl = { version = "0.10", optional = true }
+tempfile = { version = "3.24", optional = true }
 testcontainers = "0.27"
 testcontainers-modules = { version = "0.15", features = ["redis"] }
 tokio = { version = "1", features = ["process", "time"] }
@@ -22,6 +27,8 @@ tokio = { version = "1", features = ["process", "time"] }
 # `net` and `io-util` belong to the test. It speaks Redis to the container it
 # started, because a URL that merely looks right is not a reachable server.
 [dev-dependencies]
+marinade-db = { path = "../marinade-db" }
+tokio-postgres = "0.7"
 tokio = { version = "1", features = [
     "io-util",
     "macros",

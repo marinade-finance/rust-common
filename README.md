@@ -24,7 +24,7 @@ a Solana crate from the other band.
 | [`marinade-db`](marinade-db) | the Postgres seam: `connect_tls` | tokio-postgres, postgres-openssl, openssl |
 | [`marinade-bigquery`](marinade-bigquery) | the BigQuery read seam: `query_all` reads a query to completion, paginated, completion-polled and row-count-verified | gcp-bigquery-client |
 | [`marinade-solana-2x`](marinade-solana-2x) / [`-3x`](marinade-solana-3x) | the band-specific RPC surface: stake-authority filters, and in 3x RPC retry plus call timing and a read-through TTL cache behind the `rpc` feature and a keypair loader behind `keypair` | solana-rpc-client-api and solana-pubkey of that band; `rpc` adds solana-rpc-client, moka and tokio, `keypair` adds solana-keypair |
-| [`marinade-test`](marinade-test) | the Redis container fixture | testcontainers; take it as a dev-dependency |
+| [`marinade-test`](marinade-test) | the Redis and, behind `postgres`, the TLS Postgres container fixtures | testcontainers; take it as a dev-dependency |
 | [`marinade-litesvm`](marinade-litesvm) | litesvm fixtures: a stake account, the clock epoch, a populated `StakeHistory` | litesvm, and the Solana generation litesvm resolves to; take it as a dev-dependency |
 
 A seam above is the one place a service touches an external system: the crate

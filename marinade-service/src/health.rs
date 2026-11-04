@@ -3,8 +3,8 @@
 //! Serve them at `/healthz` and `/readyz`, the platform's probe paths, with
 //! `200` from liveness and `200` or `503` from readiness off
 //! [`SystemHealth::status`]. The `ops` feature's router does exactly that, next
-//! to `/metrics`; a service with its own router wires the two `.route()` calls
-//! itself.
+//! to `/metrics`. Keep `/readyz` off a public router: its body names the
+//! version and every critical component.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -58,6 +58,7 @@ struct ComponentHealth {
 #[derive(Debug)]
 pub struct HealthRegistry {
     components: DashMap<String, ComponentHealth>,
+    draining: AtomicBool,
     start_time: std::time::Instant,
     version: String,
 }
@@ -68,13 +69,15 @@ impl HealthRegistry {
     pub fn new(version: String) -> Self {
         Self {
             components: DashMap::new(),
+            draining: AtomicBool::new(false),
             start_time: std::time::Instant::now(),
             version,
         }
     }
 
+    /// Starts pending; `mark_healthy` or a passing probe makes it ready.
     pub fn register(&self, component_name: &str, is_critical: bool) -> HealthHandle {
-        let health_flag = Arc::new(AtomicBool::new(true));
+        let health_flag = Arc::new(AtomicBool::new(false));
 
         let component_health = ComponentHealth {
             critical: is_critical,
@@ -127,7 +130,7 @@ impl HealthRegistry {
                     HealthStatus::Unhealthy
                 }
             });
-        if components_health.is_empty() {
+        if components_health.is_empty() || self.draining.load(Ordering::Relaxed) {
             overall_status = HealthStatus::Unhealthy;
         }
 
@@ -137,6 +140,13 @@ impl HealthRegistry {
             uptime_seconds: self.uptime_secs(),
             version: self.version.clone(),
             components: components_health,
+        }
+    }
+
+    /// Sticky: `/readyz` answers 503 from here on while `/healthz` keeps 200.
+    pub fn drain(&self) {
+        if !self.draining.swap(true, Ordering::Relaxed) {
+            tracing::info!("Draining: not ready until the process exits");
         }
     }
 
@@ -185,10 +195,15 @@ impl HealthHandle {
         }
     }
 
-    /// Not ready before a first check has answered, so no failure is logged.
+    /// Silent, because `run_probe` logs the change itself.
     #[cfg(feature = "ops")]
-    pub(crate) fn mark_pending(&self) {
-        self.health_flag.store(false, Ordering::Relaxed);
+    pub(crate) fn set_healthy(&self, healthy: bool) {
+        self.health_flag.store(healthy, Ordering::Relaxed);
+    }
+
+    #[cfg(feature = "ops")]
+    pub(crate) fn name(&self) -> &str {
+        &self.component_name
     }
 
     /// It takes no argument. The handle already carries the component name and

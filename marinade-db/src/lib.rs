@@ -4,7 +4,7 @@
 //! C toolchain turn up in exactly the consumers that talk to Postgres. It has no
 //! connection pool, because each consumer holds one `Client` per process. It has
 //! no plaintext connect, and no migrations either, since schema application
-//! happens out of band.
+//! happens out of band. It has no reconnect: exit when the driver task ends.
 
 pub mod connect;
 

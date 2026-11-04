@@ -55,14 +55,15 @@ clock_test;`, which makes it a *child* that can see them. `marinade-litesvm`,
 `marinade-solana-3x`, `marinade-test` and `marinade-bigquery` all do. Use the
 child form rather than widening an item to `pub(crate)` for a test's sake. The test module for a feature-gated module gates on the feature too,
 `#[cfg(all(test, feature = "json"))]`; without that the default-feature build
-cannot resolve what the test imports. Three files live in a `tests/`
+cannot resolve what the test imports. Four files live in a `tests/`
 directory instead, and they share a reason: none pairs with a source module, and
 each takes the outside view of the crate. The two `tests/stake_layout.rs`, in
 `marinade-solana-3x` and `marinade-solana-2x`, each serialize a real
 `StakeStateV2` as ground truth for `marinade-solana-utils`'s published offsets;
 `marinade-bigquery/tests/query_wiring.rs` drives `query_all` over a socket
 against a fake BigQuery, which is the only way to see the two calls that talk to
-Google.
+Google. `marinade-apm/tests/export.rs` drives span export over a socket to a stub
+collector, the only way to see the `Authorization` header on the wire.
 
 ## Traps
 

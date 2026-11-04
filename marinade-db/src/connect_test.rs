@@ -2,8 +2,11 @@
 //! server.
 
 use std::io::Write;
+use std::time::Duration;
 
-use crate::connect::connect_tls;
+use crate::connect::{
+    CONNECT_TIMEOUT, KEEPALIVES_IDLE, TCP_USER_TIMEOUT, apply_timeout_defaults, connect_tls,
+};
 
 /// A self-signed certificate, so that `set_ca_file` succeeds and the failure
 /// under test is the one the test is about.
@@ -117,4 +120,40 @@ async fn a_ca_file_with_no_certificate_is_rejected() {
     .expect_err("an empty CA file is not a trust store");
 
     assert!(err.to_string().contains("no certificate in"), "{err}");
+}
+
+#[test]
+fn timeout_defaults_apply_when_the_url_sets_none() {
+    let mut config: tokio_postgres::Config = "postgres://user@host/db".parse().unwrap();
+
+    apply_timeout_defaults(&mut config);
+
+    assert_eq!(config.get_connect_timeout(), Some(&CONNECT_TIMEOUT));
+    assert_eq!(config.get_tcp_user_timeout(), Some(&TCP_USER_TIMEOUT));
+    assert_eq!(config.get_keepalives_idle(), KEEPALIVES_IDLE);
+}
+
+/// tokio-postgres reads all three in seconds, unlike libpq, which reads `tcp_user_timeout` in ms.
+#[test]
+fn timeouts_in_the_url_win() {
+    let mut config: tokio_postgres::Config =
+        "postgres://user@host/db?connect_timeout=5&tcp_user_timeout=7&keepalives_idle=33"
+            .parse()
+            .unwrap();
+
+    apply_timeout_defaults(&mut config);
+
+    assert_eq!(config.get_connect_timeout(), Some(&Duration::from_secs(5)));
+    assert_eq!(config.get_tcp_user_timeout(), Some(&Duration::from_secs(7)));
+    assert_eq!(config.get_keepalives_idle(), Duration::from_secs(33));
+}
+
+#[test]
+fn keepalives_off_stays_off() {
+    let mut config: tokio_postgres::Config =
+        "postgres://user@host/db?keepalives=0".parse().unwrap();
+
+    apply_timeout_defaults(&mut config);
+
+    assert!(!config.get_keepalives());
 }

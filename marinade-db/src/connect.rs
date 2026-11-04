@@ -1,9 +1,35 @@
+use std::time::Duration;
+
 use anyhow::Result;
 use openssl::ssl::{SslConnector, SslMethod};
 use postgres_openssl::MakeTlsConnector;
 use tokio::task::JoinHandle;
 use tokio_postgres::Client;
 use tokio_postgres::config::SslMode;
+
+/// Applied when the URL sets no `connect_timeout`, so a blackholed host fails instead of hanging.
+pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Applied when the URL sets no `tcp_user_timeout`, so a half-open socket fails within seconds.
+pub const TCP_USER_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Applied when the URL leaves `keepalives_idle` at tokio-postgres's 2 h default.
+pub const KEEPALIVES_IDLE: Duration = Duration::from_secs(60);
+
+const TOKIO_POSTGRES_KEEPALIVES_IDLE: Duration = Duration::from_secs(2 * 60 * 60);
+
+pub(crate) fn apply_timeout_defaults(config: &mut tokio_postgres::Config) {
+    if config.get_connect_timeout().is_none() {
+        config.connect_timeout(CONNECT_TIMEOUT);
+    }
+    if config.get_tcp_user_timeout().is_none() {
+        config.tcp_user_timeout(TCP_USER_TIMEOUT);
+    }
+    // The config cannot tell an unset keepalives_idle from one set to the default.
+    if config.get_keepalives() && config.get_keepalives_idle() == TOKIO_POSTGRES_KEEPALIVES_IDLE {
+        config.keepalives_idle(KEEPALIVES_IDLE);
+    }
+}
 
 /// The certificates in `ca_path`, as the only ones that can vouch for the
 /// server.
@@ -80,6 +106,13 @@ fn pinned_store(ca_path: &str) -> Result<openssl::x509::store::X509Store> {
 ///
 /// A caller with no opinion writes `let (_driver, client) = …`.
 ///
+/// # Timeouts
+///
+/// [`CONNECT_TIMEOUT`], [`TCP_USER_TIMEOUT`] and [`KEEPALIVES_IDLE`] apply where the URL sets none.
+/// A `0` in the URL counts as unset, because tokio-postgres parses it that way,
+/// and so does a `keepalives_idle` equal to the driver's 2 h default. The connect
+/// timeout needs a runtime with the Tokio time driver enabled.
+///
 /// # Path and error types
 ///
 /// `ca_path` is a `&str`, because a caller holds an owned `String` and passes a
@@ -102,6 +135,7 @@ pub async fn connect_tls(
         anyhow::bail!("connect_tls was given sslmode=disable, which forbids the TLS it enforces");
     }
     config.ssl_mode(SslMode::Require);
+    apply_timeout_defaults(&mut config);
 
     let (client, connection) = config.connect(connector).await?;
     let driver = tokio::spawn(connection);

@@ -10,6 +10,37 @@ actually resolves: it reads a version, it does not fetch one. A release here is 
 version bump, a section below, and a commit. Nothing is tagged. CLAUDE.md says
 why.
 
+## 0.7.0 — 2026-10-29
+
+### Added
+
+- `marinade-service` — `HealthRegistry::drain()` turns readiness off for good
+  and logs once at INFO, so a graceful shutdown no longer logs an ERROR.
+  `second_signal()` resolves on the second SIGINT/SIGTERM, so a drain can be
+  raced against it and a second Ctrl+C cuts it short.
+- `marinade-apm` — `LogFormat::Pretty`, the plain line in ANSI colour, parsed
+  from `pretty`. A live token may go over `http` to `127.0.0.1`, `localhost`
+  or `[::1]`.
+- `marinade-db` — `connect_tls` sets `connect_timeout` 10 s,
+  `tcp_user_timeout` 30 s and `keepalives_idle` 60 s where the URL sets none.
+- `marinade-test` — feature `postgres`: `start_postgres_tls()` starts a
+  TLS-only Postgres and hands back its URL, its self-signed cert as the CA file,
+  and the container.
+
+### Changed
+
+- `marinade-service` — a registered health component starts pending, not
+  healthy, so a pod whose critical component is never marked healthy never turns Ready and
+  the compiler says nothing. Find each `.register(` and call `mark_healthy` once
+  it works, unless a `run_probe` already sets that handle. `run_probe` takes the timeout as
+  an argument (`PROBE_TIMEOUT` is the old 3 s), and logs a WARN once per
+  distinct failure and an INFO on recovery instead of a WARN every tick and an
+  ERROR on the transition.
+- `marinade-apm` — a bare level in `log_directives` replaces `log_level`
+  instead of being refused.
+- Bumps `metrics-exporter-prometheus` to 0.18 and `opentelemetry` to 0.33, to
+  match axum-prometheus 0.10 and rust-template.
+
 ## 0.6.0 — 2026-10-27
 
 ### Added

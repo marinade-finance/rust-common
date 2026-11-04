@@ -32,7 +32,7 @@ pub mod shutdown;
 pub mod tasks;
 
 pub use crate::panic_hook::install_panic_exit_hook;
-pub use crate::shutdown::shutdown_signal;
+pub use crate::shutdown::{second_signal, shutdown_signal};
 
 // Re-exported so `try_join_spawned!` can name `tokio` and `anyhow` through
 // `$crate`, which is what makes the macro work in a consumer that has neither
@@ -56,6 +56,8 @@ mod panic_hook_test;
 mod shutdown_test;
 #[cfg(test)]
 mod tasks_test;
+#[cfg(all(test, feature = "health"))]
+mod test_log;
 
 /// `cargo test --doc` compiles the Rust snippets in the README, so a snippet a
 /// reader could not paste fails the build before it reaches them.

@@ -1,8 +1,14 @@
 # marinade-test
 
-Throwaway container fixtures for Marinade integration tests. The crate exports
-one function, `start_redis`, which starts a Redis container and hands back its
-URL together with the `ContainerAsync` handle that's keeping it alive. Hold
+Throwaway container fixtures for Marinade integration tests. `start_redis`
+starts a Redis container and hands back its URL together with the
+`ContainerAsync` handle that's keeping it alive. Behind the `postgres` feature,
+`start_postgres_tls` starts a Postgres that accepts only TLS, with a fresh
+self-signed certificate for `127.0.0.1` and `localhost`, and also hands back
+that certificate as a temp file: the CA to pass to `marinade_db::connect_tls`.
+The certificate is minted before the container starts, so it fits only a
+Docker that testcontainers reaches as `localhost`, not one inside a container
+or behind a `tcp://` `DOCKER_HOST`. Hold
 that handle for as long as you need the URL — drop it and Redis stops, and the
 URL you're still holding points at nothing. `start_redis` panics instead of
 returning a `Result`: a container that won't start means the test environment
@@ -18,9 +24,7 @@ back to reading the binding straight from the engine's CLI: `docker port`
 first, which also covers podman's docker-compat alias, then `podman port` for
 hosts without it.
 
-`COMMON.md` at the repo root has the scope call behind the one function — a
-Postgres fixture was in the original design and got cut for want of a second
-caller.
+`COMMON.md` at the repo root has the scope call behind the fixtures.
 
 ```toml
 [dev-dependencies]

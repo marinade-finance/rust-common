@@ -9,12 +9,15 @@ batch when it drops, and a panic hook that flushes it on the crash path, where
 destructors never run. `setup_apm_tracing` takes every value by name. It trims
 the whitespace around the token, and an empty token turns span export off. It
 refuses a live token over a non-`https` endpoint instead of putting it on the
-wire in cleartext, and a token that cannot be an HTTP header value instead of
+wire in cleartext (`http` to a loopback host is allowed, since the token never leaves the
+host, but not while `HTTP_PROXY` or `ALL_PROXY` would route it through a proxy; a macOS or
+Windows system proxy is not detected), and a token that cannot be an HTTP header value instead of
 shipping spans with no `Authorization`. `log_directives` adds per-target
 overrides on top of `log_level`, comma-separated as in `hyper=warn,my_service=debug`,
-and refuses one that does not parse. `log_format` writes each event as a plain
-line or as one JSON object, the `plain` and `json` of rust-template's
-`LOG_OUTPUT`.
+takes a bare level such as `debug` as a replacement for `log_level`, and refuses
+one that does not parse. `log_format` writes each event as a plain
+line, the same line in ANSI colour, or one JSON object, the `plain`, `pretty`
+and `json` of rust-template's `LOG_OUTPUT`.
 
 This is a crate of its own rather than a feature on `marinade-service`, because
 cargo unifies features across a dependency graph: a feature one crate switches

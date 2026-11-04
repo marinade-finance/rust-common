@@ -1,9 +1,18 @@
 use crate::health::{HealthRegistry, HealthStatus};
+use crate::test_log::Captured;
 
 #[test]
-fn a_registered_component_starts_healthy() {
+fn a_registered_component_starts_pending_until_marked_healthy() {
     let registry = HealthRegistry::new("1.2.3".to_string());
     let handle = registry.register("rpc", true);
+
+    assert!(!registry.is_component_healthy("rpc"));
+    assert_eq!(
+        registry.get_readiness_health().status,
+        HealthStatus::Unhealthy
+    );
+
+    handle.mark_healthy();
 
     assert!(registry.is_component_healthy("rpc"));
     assert_eq!(
@@ -30,6 +39,7 @@ fn readiness_aggregates_only_the_critical_components() {
     let registry = HealthRegistry::new("1.2.3".to_string());
     let critical = registry.register("database", true);
     let optional = registry.register("cache", false);
+    critical.mark_healthy();
 
     optional.mark_unhealthy();
     let after_optional = registry.get_readiness_health();
@@ -95,10 +105,16 @@ fn the_status_serializes_lowercase() {
 fn re_registering_a_component_replaces_its_flag() {
     let registry = HealthRegistry::new("1.2.3".to_string());
     let first = registry.register("rpc", true);
-    first.mark_unhealthy();
+    first.mark_healthy();
 
     // Re-registering replaces the entry, so the older handle stops steering it.
     let second = registry.register("rpc", true);
+    assert!(!registry.is_component_healthy("rpc"));
+
+    second.mark_healthy();
+    assert!(registry.is_component_healthy("rpc"));
+
+    first.mark_unhealthy();
     assert!(registry.is_component_healthy("rpc"));
 
     second.mark_unhealthy();
@@ -128,4 +144,47 @@ fn a_registry_of_only_optional_components_is_not_ready() {
         registry.get_readiness_health().status,
         HealthStatus::Unhealthy
     );
+}
+
+#[test]
+fn drain_turns_readiness_off_for_good() {
+    let registry = HealthRegistry::new("1.2.3".to_string());
+    let handle = registry.register("database", true);
+    handle.mark_healthy();
+    assert_eq!(
+        registry.get_readiness_health().status,
+        HealthStatus::Healthy
+    );
+
+    registry.drain();
+    assert_eq!(
+        registry.get_readiness_health().status,
+        HealthStatus::Unhealthy
+    );
+
+    handle.mark_healthy();
+    registry.drain();
+    let readiness = registry.get_readiness_health();
+    assert_eq!(readiness.status, HealthStatus::Unhealthy);
+    assert_eq!(
+        readiness.components.get("database"),
+        Some(&HealthStatus::Healthy)
+    );
+    assert_eq!(registry.get_liveness_health().status, HealthStatus::Healthy);
+}
+
+#[test]
+fn drain_logs_once_at_info_and_never_an_error() {
+    let registry = HealthRegistry::new("1.2.3".to_string());
+    registry.register("database", true).mark_healthy();
+    let captured = Captured::default();
+
+    tracing::dispatcher::with_default(&captured.dispatch(), || {
+        registry.drain();
+        registry.drain();
+    });
+
+    assert_eq!(captured.lines_with("INFO").len(), 1);
+    assert!(captured.lines_with("Draining")[0].contains("INFO"));
+    assert!(captured.lines_with("ERROR").is_empty());
 }

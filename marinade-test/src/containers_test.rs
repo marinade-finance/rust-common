@@ -76,3 +76,45 @@ async fn it_starts_a_reachable_redis() {
 
     drop(container);
 }
+
+/// The fixture is only worth having if the TLS really pins its CA: a query passes with it, and
+/// a second, unrelated self-signed cert is refused at the handshake.
+#[cfg(feature = "postgres")]
+#[tokio::test]
+#[ignore = "requires a running docker or podman"]
+async fn it_starts_a_postgres_reachable_only_over_its_own_tls() {
+    use std::io::Write;
+
+    let (url, ca, _postgres) = super::start_postgres_tls().await;
+
+    let (driver, client) = marinade_db::connect_tls(&url, ca.path().to_str().unwrap())
+        .await
+        .unwrap();
+    client.simple_query("SELECT 1").await.unwrap();
+    drop(client);
+    driver.await.unwrap().unwrap();
+
+    let Err(plaintext) =
+        tokio_postgres::connect(&format!("{url}?sslmode=disable"), tokio_postgres::NoTls).await
+    else {
+        panic!("the fixture must refuse a plaintext connection");
+    };
+    let refusal = plaintext
+        .as_db_error()
+        .map(|db| db.message())
+        .unwrap_or_default();
+    assert!(refusal.contains("no pg_hba.conf entry"), "{plaintext:?}");
+
+    let mut other = tempfile::NamedTempFile::new().unwrap();
+    other
+        .write_all(&super::self_signed_localhost_cert().0)
+        .unwrap();
+    other.flush().unwrap();
+    let Err(err) = marinade_db::connect_tls(&url, other.path().to_str().unwrap()).await else {
+        panic!("a CA that did not sign the server cert must be refused");
+    };
+    assert!(
+        format!("{err:#}").contains("certificate verify failed"),
+        "{err:#}"
+    );
+}

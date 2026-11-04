@@ -33,7 +33,7 @@ use crate::health::{HealthHandle, HealthRegistry, HealthStatus};
 
 pub const DEFAULT_LISTEN: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), 9000);
 
-/// How long one readiness probe may run before it counts as a failure.
+/// A default for [`run_probe`]'s timeout: how long one probe may run before it counts as failed.
 pub const PROBE_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// Seconds, from 5 ms to 10 s, so request and RPC latencies of a worker land in
@@ -110,9 +110,8 @@ pub fn ops_router(health: Arc<HealthRegistry>, metrics: PrometheusHandle) -> Rou
 }
 
 /// Serves `router` until `shutdown` resolves, then lets in-flight requests
-/// finish. Mark a critical component unhealthy before `shutdown` resolves, and
-/// `/readyz` turns `503` while the pod drains; pick one that no [`run_probe`]
-/// writes, or its next tick marks it healthy again.
+/// finish. Call [`HealthRegistry::drain`] when the signal arrives and sleep the
+/// drain period before `shutdown` resolves, so `/readyz` turns `503` while the pod drains.
 pub async fn serve_ops(
     config: &OpsConfig,
     router: Router,
@@ -132,7 +131,7 @@ pub async fn serve_ops(
 /// setting `handle` from its result, so a dependency that sits idle still has a
 /// current readiness answer. Poll it the way [`install_metrics`] says to poll
 /// its upkeep. The component is not ready from this call until the first probe
-/// passes, and a probe that runs past [`PROBE_TIMEOUT`] counts as failed.
+/// passes, and a probe that runs past `timeout` counts as failed.
 ///
 /// # Panics
 ///
@@ -140,6 +139,7 @@ pub async fn serve_ops(
 pub fn run_probe<F, Fut, E>(
     handle: HealthHandle,
     interval: Duration,
+    timeout: Duration,
     probe: F,
 ) -> impl Future<Output = ()> + Send + 'static
 where
@@ -149,19 +149,29 @@ where
 {
     let mut ticker = tokio::time::interval(interval);
     ticker.set_missed_tick_behavior(MissedTickBehavior::Delay);
-    handle.mark_pending();
+    handle.set_healthy(false);
     async move {
+        let mut last_failure: Option<String> = None;
         loop {
             ticker.tick().await;
-            match tokio::time::timeout(PROBE_TIMEOUT, probe()).await {
-                Ok(Ok(())) => handle.mark_healthy(),
-                Ok(Err(error)) => {
-                    tracing::warn!(%error, "Readiness probe failed");
-                    handle.mark_unhealthy();
+            let failure = match tokio::time::timeout(timeout, probe()).await {
+                Ok(Ok(())) => None,
+                Ok(Err(error)) => Some(format!("{error:#}")),
+                Err(_) => Some(format!("timed out after {timeout:?}")),
+            };
+            match failure {
+                None => {
+                    if last_failure.take().is_some() {
+                        tracing::info!(component = handle.name(), "Readiness probe recovered");
+                    }
+                    handle.set_healthy(true);
                 }
-                Err(_) => {
-                    tracing::warn!(timeout = ?PROBE_TIMEOUT, "Readiness probe timed out");
-                    handle.mark_unhealthy();
+                Some(failure) => {
+                    if last_failure.as_deref() != Some(failure.as_str()) {
+                        tracing::warn!(component = handle.name(), %failure, "Readiness probe failed");
+                    }
+                    handle.set_healthy(false);
+                    last_failure = Some(failure);
                 }
             }
         }

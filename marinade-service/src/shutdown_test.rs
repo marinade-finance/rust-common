@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use crate::shutdown::shutdown_signal;
+use crate::shutdown::{second_signal, shutdown_signal};
 
 /// One test, because a raised signal is process-wide and would leak into a
 /// second one running in parallel.
@@ -36,4 +36,23 @@ async fn it_waits_until_a_sigterm_arrives() {
     tokio::time::timeout(Duration::from_secs(5), shutdown_signal())
         .await
         .expect("a shutdown_signal created after the signal waited for another");
+
+    let mut second = tokio::spawn(second_signal());
+    let early = tokio::time::timeout(Duration::from_millis(200), &mut second).await;
+    assert!(early.is_err(), "second_signal resolved on the first signal");
+
+    // SAFETY: as above.
+    let raised = unsafe { libc::raise(libc::SIGTERM) };
+    assert_eq!(raised, 0);
+
+    tokio::time::timeout(Duration::from_secs(5), second)
+        .await
+        .expect("second_signal did not resolve on a second SIGTERM")
+        .expect("the second-signal task panicked");
+    tokio::time::timeout(Duration::from_secs(5), second_signal())
+        .await
+        .expect("a second_signal created after both signals waited for another");
+    tokio::time::timeout(Duration::from_secs(5), shutdown_signal())
+        .await
+        .expect("shutdown_signal stopped resolving after the second signal");
 }
