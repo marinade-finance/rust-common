@@ -34,7 +34,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # The default profile carries clippy and rustfmt, which `make lint` needs.
       - run: rustup toolchain install stable --profile default --no-self-update
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       # A run whose lockfile has drifted is not the run the author tested, so
       # this fails instead of resolving past it. --locked errors when it would
       # rewrite Cargo.lock, which is the whole check.
@@ -46,7 +46,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: rustup toolchain install stable --profile minimal --no-self-update
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       # test-all, not test: the runner has a docker daemon, so the container-gated
       # Redis fixture runs here even though it is #[ignore]d locally.
       - run: make test-all
@@ -75,7 +75,7 @@ jobs:
             echo "LITESVM_MSRV=$litesvm"
             echo "ZERO_DEP_MSRV=$zero_dep"
           } >> "$GITHUB_ENV"
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       # Three declared floors, three checks. A crate is only checked on its own
       # floor: `marinade-litesvm` is above the workspace's, the two
       # zero-dependency crates are below it.
