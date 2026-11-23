@@ -23,7 +23,7 @@ a Solana crate from the other band.
 | [`marinade-apm`](marinade-apm) | telemetry: the tracing registry, OTLP span export, the flush guard and the panic-path flush | the opentelemetry 0.32 stack, with reqwest and rustls under it |
 | [`marinade-db`](marinade-db) | the Postgres seam: `connect_tls` | tokio-postgres, postgres-openssl, openssl |
 | [`marinade-bigquery`](marinade-bigquery) | the BigQuery read seam: `query_all` reads a query to completion, paginated, completion-polled and row-count-verified | gcp-bigquery-client |
-| [`marinade-solana-2x`](marinade-solana-2x) / [`-3x`](marinade-solana-3x) | the band-specific RPC surface: stake-authority filters, and in 3x RPC retry plus call timing and a read-through TTL cache behind the `rpc` feature and a keypair loader behind `keypair` | solana-rpc-client-api and solana-pubkey of that band; `rpc` adds solana-rpc-client, moka and tokio, `keypair` adds solana-keypair |
+| [`marinade-solana-2x`](marinade-solana-2x) / [`-3x`](marinade-solana-3x) | the band-specific RPC surface: stake-authority filters, and in 3x RPC retry plus call timing and a read-through TTL cache behind the `rpc` feature, a keypair loader behind `keypair`, and spec off-chain messages behind `offchain-message` | solana-rpc-client-api and solana-pubkey of that band; `rpc` adds solana-rpc-client, moka and tokio, `keypair` adds solana-keypair, `offchain-message` adds solana-signature and solana-signer |
 | [`marinade-test`](marinade-test) | the Redis and, behind `postgres`, the TLS Postgres container fixtures | testcontainers; take it as a dev-dependency |
 | [`marinade-litesvm`](marinade-litesvm) | litesvm fixtures: a stake account, the clock epoch, a populated `StakeHistory` | litesvm, and the Solana generation litesvm resolves to; take it as a dev-dependency |
 
@@ -51,6 +51,7 @@ not a feature.
 | `marinade-service` | `ops` | axum, metrics, metrics-exporter-prometheus, and `health` | `ops::{OpsConfig, ops_router, serve_ops, install_metrics, run_probe}` |
 | `marinade-solana-3x` | `rpc` | solana-rpc-client, moka, async-trait, serde_json, solana-account, solana-epoch-info, tokio | `timing::TimedRpcSender`, `cache::RpcCache` |
 | `marinade-solana-3x` | `keypair` | solana-keypair | `keypair::{parse, deserialize}` |
+| `marinade-solana-3x` | `offchain-message` | num_enum, solana-hash, solana-sanitize, solana-sha256-hasher, solana-signature, solana-signer | `offchain_message::{OffchainMessage, VersionInput, MessageFormat}` |
 
 None of them is on by default. `marinade-utils` with nothing enabled has zero
 dependencies, which is what makes it safe for every repo. A CLI that wants only

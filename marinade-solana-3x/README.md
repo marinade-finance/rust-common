@@ -95,3 +95,29 @@ let text = write_keypair(&generated, &mut Vec::new()).unwrap();
 let loaded = keypair::parse(&text).unwrap();
 assert_eq!(loaded.pubkey(), generated.pubkey());
 ```
+
+Behind the non-default `offchain-message` feature, `offchain_message::OffchainMessage`
+builds, parses, signs and verifies off-chain messages to the
+[spec](https://docs.anza.xyz/proposals/off-chain-message-signing), v0 and v1.
+The bytes match `@solana/kit`. `solana-offchain-message` 3.x and 4.x leave the
+signer list out of v0, so they cannot parse a v0 message from `@solana/kit`, and they
+have no v1.
+
+```toml
+[dependencies]
+marinade-solana-3x = { git = "ssh://git@github.com/marinade-finance/rust-common.git", rev = "<commit>", features = ["offchain-message"] }
+# The snippet below names the keypair crate directly; it is not re-exported.
+solana-keypair = "3"
+```
+
+```rust
+use marinade_solana_3x::offchain_message::{OffchainMessage, VersionInput};
+use solana_keypair::{Keypair, Signer};
+
+let keypair = Keypair::new();
+let message = OffchainMessage::new(VersionInput::V1, &[keypair.pubkey()], b"hello").unwrap();
+let signature = message.sign(&keypair).unwrap();
+
+let parsed = OffchainMessage::deserialize(&message.serialize().unwrap()).unwrap();
+assert!(parsed.verify(&keypair.pubkey(), &signature).unwrap());
+```

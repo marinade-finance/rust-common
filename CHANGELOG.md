@@ -10,6 +10,16 @@ actually resolves: it reads a version, it does not fetch one. A release here is 
 version bump, a section below, and a commit. Nothing is tagged. CLAUDE.md says
 why.
 
+## 0.8.0 — 2026-11-21
+
+### Added
+
+- `marinade-solana-3x` — feature `offchain-message`: `offchain_message::OffchainMessage`
+  builds, parses, signs and verifies spec off-chain messages, v0 and v1, byte
+  for byte with `@solana/kit`.
+  `solana-offchain-message` 3.x and 4.x cannot parse a kit v0 message and have
+  no v1.
+
 ## 0.7.0 — 2026-10-29
 
 ### Added

@@ -27,7 +27,7 @@ members = [
 [workspace.package]
 edition = "2024"
 # One version, all ten.
-version = "0.7.0"
+version = "0.8.0"
 # This is what the resolved tree needs, not what the code writes. Edition 2024 on
 # its own would be 1.85. There are three floors, and each one was found by
 # compiling on that toolchain rather than by reading a manifest, because

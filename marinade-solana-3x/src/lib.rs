@@ -12,7 +12,8 @@
 //! 2x counterpart, and neither do `timing` and `cache`. Those two sit behind the
 //! non-default `rpc` feature, because they wrap a live `RpcClient`. `keypair`
 //! loads a signer from solana-keygen's JSON or its file, behind the non-default
-//! `keypair` feature.
+//! `keypair` feature. `offchain_message` signs and parses spec off-chain
+//! messages, v0 and v1, behind the non-default `offchain-message` feature.
 
 pub mod filters;
 pub mod retry;
@@ -21,6 +22,8 @@ pub mod retry;
 pub mod cache;
 #[cfg(feature = "keypair")]
 pub mod keypair;
+#[cfg(feature = "offchain-message")]
+pub mod offchain_message;
 #[cfg(feature = "rpc")]
 pub mod timing;
 
@@ -30,6 +33,8 @@ pub use crate::filters::stake_by_authority_filters;
 mod filters_test;
 #[cfg(all(test, feature = "keypair"))]
 mod keypair_test;
+#[cfg(all(test, feature = "offchain-message"))]
+mod offchain_message_test;
 #[cfg(all(test, feature = "rpc"))]
 mod timing_test;
 
