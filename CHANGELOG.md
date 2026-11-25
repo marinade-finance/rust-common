@@ -10,6 +10,17 @@ actually resolves: it reads a version, it does not fetch one. A release here is 
 version bump, a section below, and a commit. Nothing is tagged. CLAUDE.md says
 why.
 
+## 0.9.0 — 2026-11-25
+
+### Added
+
+- `marinade-auth` — a new crate, the access JWT check for a service behind the
+  auth service. `Verifier::spawn` checks the config and spawns the task that
+  keeps the issuer's JWK set current. `Verifier::verify` checks an EdDSA token
+  against that set and gives its `sub`. `verify` refuses every token after the
+  task stops. Feature `axum`: the `extract::Subject` extractor gives a handler
+  the `sub`, and a request without a valid token gets 401.
+
 ## 0.8.0 — 2026-11-21
 
 ### Added
