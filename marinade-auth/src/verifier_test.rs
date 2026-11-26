@@ -235,7 +235,7 @@ fn accepts_timings_at_their_limits() {
     let config = VerifierConfig {
         refresh_interval: Duration::from_secs(5),
         timings: VerifierTimings {
-            leeway_secs: 0,
+            expiry_leeway_secs: 0,
             ..VerifierTimings::default()
         },
         ..config(NO_JWKS)

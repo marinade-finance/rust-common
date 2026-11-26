@@ -47,7 +47,7 @@ pub struct VerifierTimings {
     /// more than zero.
     pub min_refetch: Duration,
     /// Seconds of clock skew allowed on `exp`.
-    pub leeway_secs: u64,
+    pub expiry_leeway_secs: u64,
     /// Must be more than zero.
     pub fetch_timeout: Duration,
     /// Time to the next fetch after a failed one. Must be more than zero and not more
@@ -59,7 +59,7 @@ impl Default for VerifierTimings {
     fn default() -> Self {
         Self {
             min_refetch: Duration::from_secs(60),
-            leeway_secs: 60,
+            expiry_leeway_secs: 60,
             fetch_timeout: Duration::from_secs(10),
             retry: Duration::from_secs(5),
         }
@@ -159,7 +159,7 @@ impl Verifier {
         validation.set_issuer(&[config.issuer]);
         validation.set_audience(&[config.audience]);
         validation.set_required_spec_claims(&["exp", "iss", "aud", "sub"]);
-        validation.leeway = timings.leeway_secs;
+        validation.leeway = timings.expiry_leeway_secs;
         Ok(Self {
             shared: Arc::new(Shared {
                 jwks_url,
