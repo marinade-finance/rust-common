@@ -160,7 +160,6 @@ impl Shared {
                 by_kid.insert(kid.clone(), DecodingKey::from_jwk(jwk)?);
             }
         }
-        ensure!(!by_kid.is_empty(), "the JWK set has no key with a kid");
         *self.keys.write().await = Keys {
             by_kid,
             fetched_at: Some(Instant::now()),
