@@ -61,8 +61,8 @@ Call `Verifier::spawn` inside a Tokio runtime.
   expired. A request without one gets 401.
 - `Verifier::spawn` starts a background task that keeps the keys of the issuer
   current. You do not spawn or poll anything.
-- The second argument runs when the first keys arrive. Use it to mark the
-  service ready.
+- The second argument runs at the first background fetch that passes. Use it
+  to mark the service ready.
 - If the background task stops, every token fails.
 - `jwks_url` must be `https`. `http` works only for `localhost`.
 

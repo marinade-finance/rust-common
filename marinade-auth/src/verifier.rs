@@ -79,8 +79,8 @@ impl Verifier {
     ///
     /// The task fetches the JWK set at once, then every `refresh_interval`, or every 5 s
     /// after a failed fetch. Each fetch that passes replaces the keys, and a failed fetch
-    /// keeps the last keys. `on_ready` runs at the first fetch that passes. Until then
-    /// the verifier has no keys.
+    /// keeps the last keys. `on_ready` runs at the first background fetch that passes.
+    /// Until then the verifier has no keys.
     ///
     /// The task ends within one `refresh_interval` after the last clone of the verifier
     /// drops. If the task ends in any other way, such as `abort` or a panic,
