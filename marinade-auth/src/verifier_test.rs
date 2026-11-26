@@ -18,6 +18,7 @@ use tokio::time::timeout;
 
 use super::Verifier;
 use super::VerifierConfig;
+use super::VerifierTimings;
 use crate::test_tokens::AUDIENCE;
 use crate::test_tokens::JWKS_PATH;
 use crate::test_tokens::KEY;
@@ -28,6 +29,7 @@ use crate::test_tokens::WAIT;
 use crate::test_tokens::WALLET;
 use crate::test_tokens::claims;
 use crate::test_tokens::config;
+use crate::test_tokens::fast_config;
 use crate::test_tokens::jwks;
 use crate::test_tokens::now;
 use crate::test_tokens::other_jwks;
@@ -174,17 +176,72 @@ fn rejects_a_cleartext_jwks_url() {
     }
 }
 
-/// A zero `refresh_interval` -> an error that names the field.
+/// A zero timing, or a `retry` longer than `refresh_interval` -> an error that names the field.
 #[test]
-fn rejects_a_zero_refresh_interval() {
-    let error = Verifier::new(VerifierConfig {
-        refresh_interval: Duration::ZERO,
-        ..config(NO_JWKS)
-    })
-    .err()
-    .unwrap();
+fn rejects_bad_timings() {
+    let timings = VerifierTimings::default();
+    let cases = [
+        (
+            Duration::ZERO,
+            timings,
+            "refresh_interval must be more than zero",
+        ),
+        (
+            Duration::from_secs(300),
+            VerifierTimings {
+                min_refetch: Duration::ZERO,
+                ..timings
+            },
+            "timings.min_refetch must be more than zero",
+        ),
+        (
+            Duration::from_secs(300),
+            VerifierTimings {
+                fetch_timeout: Duration::ZERO,
+                ..timings
+            },
+            "timings.fetch_timeout must be more than zero",
+        ),
+        (
+            Duration::from_secs(300),
+            VerifierTimings {
+                retry: Duration::ZERO,
+                ..timings
+            },
+            "timings.retry must be more than zero",
+        ),
+        (
+            Duration::from_secs(4),
+            timings,
+            "timings.retry must not be more than refresh_interval",
+        ),
+    ];
 
-    assert_eq!(error.to_string(), "refresh_interval must be more than zero");
+    for (refresh_interval, timings, message) in cases {
+        let error = Verifier::new(VerifierConfig {
+            refresh_interval,
+            timings,
+            ..config(NO_JWKS)
+        })
+        .err()
+        .expect(message);
+        assert_eq!(error.to_string(), message);
+    }
+}
+
+/// A zero leeway, or a `retry` equal to `refresh_interval` -> accepted.
+#[test]
+fn accepts_timings_at_their_limits() {
+    let config = VerifierConfig {
+        refresh_interval: Duration::from_secs(5),
+        timings: VerifierTimings {
+            leeway_secs: 0,
+            ..VerifierTimings::default()
+        },
+        ..config(NO_JWKS)
+    };
+
+    assert!(Verifier::new(config).is_ok());
 }
 
 /// No keys yet -> the first token fetches the JWK set over HTTP and passes.
@@ -232,15 +289,9 @@ async fn refresh_drops_a_retired_key() {
     };
     let url = serve(Router::new().route(JWKS_PATH, get(handler))).await;
     let (ready, is_ready) = oneshot::channel();
-    let (verifier, _refresh) = Verifier::spawn(
-        VerifierConfig {
-            refresh_interval: Duration::from_millis(20),
-            ..config(&url)
-        },
-        move || {
-            let _ = ready.send(());
-        },
-    )
+    let (verifier, _refresh) = Verifier::spawn(fast_config(&url), move || {
+        let _ = ready.send(());
+    })
     .unwrap();
     timeout(WAIT, is_ready).await.unwrap().unwrap();
     let token = valid_token();
@@ -273,14 +324,7 @@ async fn refuses_every_token_after_the_refresh_task_stops() {
 /// The last verifier drops -> the refresh task ends.
 #[tokio::test]
 async fn refresh_task_ends_after_the_verifier_drops() {
-    let (verifier, refresh) = Verifier::spawn(
-        VerifierConfig {
-            refresh_interval: Duration::from_millis(20),
-            ..config(NO_JWKS)
-        },
-        || (),
-    )
-    .unwrap();
+    let (verifier, refresh) = Verifier::spawn(fast_config(NO_JWKS), || ()).unwrap();
 
     drop(verifier);
 

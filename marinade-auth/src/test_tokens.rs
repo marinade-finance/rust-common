@@ -22,6 +22,7 @@ use tokio::time::timeout;
 
 use crate::verifier::Verifier;
 use crate::verifier::VerifierConfig;
+use crate::verifier::VerifierTimings;
 
 /// RFC 8037, appendix A.1, as base64 PKCS#8 v1 DER.
 pub const KEY: &str = "MC4CAQAwBQYDK2VwBCIEIJ1hsZ3v/VpguoRK9JLsLMREScVpezJpGXA7rAMcrn9g";
@@ -65,6 +66,19 @@ pub fn config(jwks_url: &str) -> VerifierConfig<'_> {
         issuer: ISSUER,
         audience: AUDIENCE,
         refresh_interval: Duration::from_secs(300),
+        timings: VerifierTimings::default(),
+    }
+}
+
+/// `config`, with a fetch every 20 ms, after a failed fetch too.
+pub fn fast_config(jwks_url: &str) -> VerifierConfig<'_> {
+    VerifierConfig {
+        refresh_interval: Duration::from_millis(20),
+        timings: VerifierTimings {
+            retry: Duration::from_millis(20),
+            ..VerifierTimings::default()
+        },
+        ..config(jwks_url)
     }
 }
 

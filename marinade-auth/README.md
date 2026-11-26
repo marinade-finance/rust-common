@@ -21,6 +21,7 @@ use axum::routing::get;
 use marinade_auth::Subject;
 use marinade_auth::Verifier;
 use marinade_auth::VerifierConfig;
+use marinade_auth::VerifierTimings;
 
 #[derive(Clone)]
 struct AppState {
@@ -44,6 +45,7 @@ fn router() -> Result<Router> {
             issuer: "https://auth.marinade.finance",
             audience: "address-book",
             refresh_interval: Duration::from_secs(300),
+            timings: VerifierTimings::default(),
         },
         || { /* the keys are present: mark the service ready */ },
     )?;
@@ -65,6 +67,10 @@ Call `Verifier::spawn` inside a Tokio runtime.
   to mark the service ready.
 - If the background task stops, every token fails.
 - `jwks_url` must be `https`. `http` works only for `localhost`.
+- `VerifierTimings::default()` allows 60 s of clock skew on `exp`, fetches
+  again at most once a minute for an unknown `kid`, stops a fetch after 10 s,
+  and retries a failed fetch after 5 s. `retry` must not be more than
+  `refresh_interval`.
 
 Without the `axum` feature, call `verifier.verify(token)`. It gives the wallet
 address, or `None`.

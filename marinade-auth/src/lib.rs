@@ -6,7 +6,7 @@
 //!
 //! | feature | adds | unlocks |
 //! |---|---|---|
-//! | (default) | jsonwebtoken, reqwest with rustls, tokio | [`Verifier`], [`VerifierConfig`] |
+//! | (default) | jsonwebtoken, reqwest with rustls, tokio | [`Verifier`], [`VerifierConfig`], [`VerifierTimings`] |
 //! | `axum` | `axum` | `extract::{Subject, Unauthorized}` |
 
 #[cfg(feature = "axum")]
@@ -19,6 +19,7 @@ pub use crate::extract::Subject;
 pub use crate::extract::Unauthorized;
 pub use crate::verifier::Verifier;
 pub use crate::verifier::VerifierConfig;
+pub use crate::verifier::VerifierTimings;
 
 #[cfg(all(test, feature = "axum"))]
 mod extract_test;

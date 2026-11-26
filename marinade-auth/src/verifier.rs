@@ -27,14 +27,6 @@ use tokio::task::JoinHandle;
 use tokio::time::Instant;
 use tokio::time::sleep;
 
-/// The least time between two JWK set fetches that an unknown `kid` starts.
-const MIN_REFETCH: Duration = Duration::from_secs(60);
-/// Seconds of clock skew allowed on `exp`.
-const LEEWAY_SECS: u64 = 60;
-const FETCH_TIMEOUT: Duration = Duration::from_secs(10);
-/// Time to the next fetch after a failed one.
-const RETRY: Duration = Duration::from_secs(5);
-
 /// The input of [`Verifier::spawn`].
 pub struct VerifierConfig<'a> {
     /// The issuer's JWK set. Must be `https`, or `http` to a loopback host.
@@ -45,6 +37,33 @@ pub struct VerifierConfig<'a> {
     pub audience: &'a str,
     /// Time between two fetches of the JWK set. Must be more than zero.
     pub refresh_interval: Duration,
+    pub timings: VerifierTimings,
+}
+
+/// The timings of a [`Verifier`] other than `refresh_interval`.
+#[derive(Debug, Clone, Copy)]
+pub struct VerifierTimings {
+    /// The least time between two JWK set fetches that an unknown `kid` starts. Must be
+    /// more than zero.
+    pub min_refetch: Duration,
+    /// Seconds of clock skew allowed on `exp`.
+    pub leeway_secs: u64,
+    /// Must be more than zero.
+    pub fetch_timeout: Duration,
+    /// Time to the next fetch after a failed one. Must be more than zero and not more
+    /// than `refresh_interval`.
+    pub retry: Duration,
+}
+
+impl Default for VerifierTimings {
+    fn default() -> Self {
+        Self {
+            min_refetch: Duration::from_secs(60),
+            leeway_secs: 60,
+            fetch_timeout: Duration::from_secs(10),
+            retry: Duration::from_secs(5),
+        }
+    }
 }
 
 /// Checks access JWTs: EdDSA only, a key from the issuer's JWK set by `kid`, then `iss`,
@@ -58,6 +77,7 @@ struct Shared {
     jwks_url: Url,
     client: reqwest::Client,
     validation: Validation,
+    min_refetch: Duration,
     keys: RwLock<Keys>,
     refresh_stopped: AtomicBool,
     stop_logged: Once,
@@ -77,10 +97,10 @@ struct Claims {
 impl Verifier {
     /// Checks `config`, then spawns the refresh task and returns its handle.
     ///
-    /// The task fetches the JWK set at once, then every `refresh_interval`, or every 5 s
-    /// after a failed fetch. Each fetch that passes replaces the keys, and a failed fetch
-    /// keeps the last keys. `on_ready` runs at the first background fetch that passes.
-    /// Until then the verifier has no keys.
+    /// The task fetches the JWK set at once, then every `refresh_interval`, or every
+    /// `timings.retry` after a failed fetch. Each fetch that passes replaces the keys,
+    /// and a failed fetch keeps the last keys. `on_ready` runs at the first background
+    /// fetch that passes. Until then the verifier has no keys.
     ///
     /// The task ends within one `refresh_interval` after the last clone of the verifier
     /// drops. If the task ends in any other way, such as `abort` or a panic,
@@ -93,10 +113,12 @@ impl Verifier {
     ) -> Result<(Self, JoinHandle<()>)> {
         let runtime = Handle::try_current().context("Verifier::spawn needs a Tokio runtime")?;
         let refresh_interval = config.refresh_interval;
+        let retry = config.timings.retry;
         let verifier = Self::new(config)?;
         let refresh = runtime.spawn(refresh_keys(
             Arc::downgrade(&verifier.shared),
             refresh_interval,
+            retry,
             on_ready,
         ));
         Ok((verifier, refresh))
@@ -112,20 +134,38 @@ impl Verifier {
             !config.refresh_interval.is_zero(),
             "refresh_interval must be more than zero"
         );
+        let timings = config.timings;
+        ensure!(
+            !timings.min_refetch.is_zero(),
+            "timings.min_refetch must be more than zero"
+        );
+        ensure!(
+            !timings.fetch_timeout.is_zero(),
+            "timings.fetch_timeout must be more than zero"
+        );
+        ensure!(
+            !timings.retry.is_zero(),
+            "timings.retry must be more than zero"
+        );
+        ensure!(
+            timings.retry <= config.refresh_interval,
+            "timings.retry must not be more than refresh_interval"
+        );
         let client = reqwest::Client::builder()
-            .timeout(FETCH_TIMEOUT)
+            .timeout(timings.fetch_timeout)
             .redirect(Policy::none())
             .build()?;
         let mut validation = Validation::new(Algorithm::EdDSA);
         validation.set_issuer(&[config.issuer]);
         validation.set_audience(&[config.audience]);
         validation.set_required_spec_claims(&["exp", "iss", "aud", "sub"]);
-        validation.leeway = LEEWAY_SECS;
+        validation.leeway = timings.leeway_secs;
         Ok(Self {
             shared: Arc::new(Shared {
                 jwks_url,
                 client,
                 validation,
+                min_refetch: timings.min_refetch,
                 keys: RwLock::default(),
                 refresh_stopped: AtomicBool::new(false),
                 stop_logged: Once::new(),
@@ -135,7 +175,8 @@ impl Verifier {
 
     /// The `sub` of a valid token, or `None` when any check fails.
     ///
-    /// A token with an unknown `kid` fetches the JWK set again, at most once a minute.
+    /// A token with an unknown `kid` fetches the JWK set again, at most once each
+    /// `timings.min_refetch`.
     pub async fn verify(&self, token: &str) -> Option<String> {
         if self.shared.refresh_stopped.load(Ordering::Relaxed) {
             self.shared.stop_logged.call_once(|| {
@@ -181,14 +222,17 @@ impl Shared {
         self.set_keys(&jwks).await
     }
 
-    /// An unknown `kid` fetches the JWK set again, at most once each `MIN_REFETCH`.
+    /// An unknown `kid` fetches the JWK set again, at most once each `min_refetch`.
     async fn key(&self, kid: &str) -> Option<DecodingKey> {
         {
             let mut keys = self.keys.write().await;
             if let Some(key) = keys.by_kid.get(kid) {
                 return Some(key.clone());
             }
-            if keys.fetched_at.is_some_and(|at| at.elapsed() < MIN_REFETCH) {
+            if keys
+                .fetched_at
+                .is_some_and(|at| at.elapsed() < self.min_refetch)
+            {
                 return None;
             }
             keys.fetched_at = Some(Instant::now());
@@ -228,6 +272,7 @@ impl Drop for StopFlag {
 async fn refresh_keys(
     verifier: Weak<Shared>,
     refresh_interval: Duration,
+    retry: Duration,
     on_ready: impl FnOnce() + Send,
 ) {
     let _stop_flag = StopFlag(verifier.clone());
@@ -245,7 +290,7 @@ async fn refresh_keys(
             }
             Err(error) => {
                 tracing::warn!("JWK set fetch failed: {error:#}");
-                RETRY.min(refresh_interval)
+                retry
             }
         };
         drop(shared);
