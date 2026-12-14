@@ -22,10 +22,12 @@ use reqwest::Url;
 use reqwest::redirect::Policy;
 use serde::Deserialize;
 use tokio::runtime::Handle;
+use tokio::sync::Mutex;
 use tokio::sync::RwLock;
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 use tokio::time::sleep;
+use tracing::Instrument;
 
 /// The input of [`Verifier::spawn`].
 pub struct VerifierConfig<'a> {
@@ -79,6 +81,8 @@ struct Shared {
     validation: Validation,
     min_refetch: Duration,
     keys: RwLock<Keys>,
+    /// Held for the length of a fetch that an unknown `kid` starts.
+    refetch: Mutex<()>,
     refresh_stopped: AtomicBool,
     stop_logged: Once,
 }
@@ -86,6 +90,7 @@ struct Shared {
 #[derive(Default)]
 struct Keys {
     by_kid: HashMap<String, DecodingKey>,
+    /// The end of the last fetch, passed or failed.
     fetched_at: Option<Instant>,
 }
 
@@ -99,8 +104,9 @@ impl Verifier {
     ///
     /// The task fetches the JWK set at once, then every `refresh_interval`, or every
     /// `timings.retry` after a failed fetch. Each fetch that passes replaces the keys,
-    /// and a failed fetch keeps the last keys. `on_ready` runs at the first background
-    /// fetch that passes. Until then the verifier has no keys.
+    /// and a failed fetch keeps the last keys. A fetch skips a JWK that has no `kid` or
+    /// that does not parse, and a JWK set with no key left is a failed fetch. `on_ready`
+    /// runs at the first background fetch that passes. Until then the verifier has no keys.
     ///
     /// The task ends within one `refresh_interval` after the last clone of the verifier
     /// drops. If the task ends in any other way, such as `abort` or a panic,
@@ -116,7 +122,7 @@ impl Verifier {
         let retry = config.timings.retry;
         let verifier = Self::new(config)?;
         let refresh = runtime.spawn(refresh_keys(
-            Arc::downgrade(&verifier.shared),
+            StopFlag(Arc::downgrade(&verifier.shared)),
             refresh_interval,
             retry,
             on_ready,
@@ -167,6 +173,7 @@ impl Verifier {
                 validation,
                 min_refetch: timings.min_refetch,
                 keys: RwLock::default(),
+                refetch: Mutex::default(),
                 refresh_stopped: AtomicBool::new(false),
                 stop_logged: Once::new(),
             }),
@@ -176,7 +183,8 @@ impl Verifier {
     /// The `sub` of a valid token, or `None` when any check fails.
     ///
     /// A token with an unknown `kid` fetches the JWK set again, at most once each
-    /// `timings.min_refetch`.
+    /// `timings.min_refetch`. Tokens that arrive during that fetch wait for it. The fetch
+    /// runs in a task of its own, so it completes when its caller goes away.
     pub async fn verify(&self, token: &str) -> Option<String> {
         if self.shared.refresh_stopped.load(Ordering::Relaxed) {
             self.shared.stop_logged.call_once(|| {
@@ -193,14 +201,25 @@ impl Verifier {
 }
 
 impl Shared {
-    /// Replaces the keys with the ones in `jwks` that have a `kid`.
+    /// Replaces the keys with the ones in `jwks` that have a `kid` and that parse. An
+    /// error, and no change, when no key is left.
     async fn set_keys(&self, jwks: &JwkSet) -> Result<()> {
         let mut by_kid = HashMap::new();
         for jwk in &jwks.keys {
-            if let Some(kid) = &jwk.common.key_id {
-                by_kid.insert(kid.clone(), DecodingKey::from_jwk(jwk)?);
+            let Some(kid) = &jwk.common.key_id else {
+                continue;
+            };
+            match DecodingKey::from_jwk(jwk) {
+                Ok(key) => {
+                    by_kid.insert(kid.clone(), key);
+                }
+                Err(error) => tracing::warn!("skipped the JWK with kid {kid:?}: {error}"),
             }
         }
+        ensure!(
+            !by_kid.is_empty(),
+            "the JWK set has no key with a kid that parses"
+        );
         *self.keys.write().await = Keys {
             by_kid,
             fetched_at: Some(Instant::now()),
@@ -223,25 +242,39 @@ impl Shared {
     }
 
     /// An unknown `kid` fetches the JWK set again, at most once each `min_refetch`.
-    async fn key(&self, kid: &str) -> Option<DecodingKey> {
+    async fn key(self: &Arc<Self>, kid: &str) -> Option<DecodingKey> {
         {
-            let mut keys = self.keys.write().await;
+            let keys = self.keys.read().await;
             if let Some(key) = keys.by_kid.get(kid) {
                 return Some(key.clone());
             }
-            if keys
-                .fetched_at
-                .is_some_and(|at| at.elapsed() < self.min_refetch)
-            {
+            if keys.fetched_within(self.min_refetch) {
                 return None;
             }
-            keys.fetched_at = Some(Instant::now());
+        }
+        let shared = self.clone();
+        let refetch = async move { shared.refetch().await }.in_current_span();
+        tokio::spawn(refetch).await.ok()?;
+        self.keys.read().await.by_kid.get(kid).cloned()
+    }
+
+    /// One fetch at a time. A caller that waited for the fetch of another caller starts
+    /// no fetch of its own.
+    async fn refetch(&self) {
+        let _one_fetch = self.refetch.lock().await;
+        if self.keys.read().await.fetched_within(self.min_refetch) {
+            return;
         }
         if let Err(error) = self.refresh().await {
             tracing::warn!("JWK set fetch for an unknown kid failed: {error:#}");
-            return None;
+            self.keys.write().await.fetched_at = Some(Instant::now());
         }
-        self.keys.read().await.by_kid.get(kid).cloned()
+    }
+}
+
+impl Keys {
+    fn fetched_within(&self, time: Duration) -> bool {
+        self.fetched_at.is_some_and(|at| at.elapsed() < time)
     }
 }
 
@@ -258,7 +291,8 @@ fn is_loopback_http(url: &Url) -> bool {
         })
 }
 
-/// Sets `refresh_stopped` when the refresh task ends while a verifier is alive.
+/// Sets `refresh_stopped` when the refresh task ends while a verifier is alive. The task
+/// owns it from `spawn` on, so an `abort` before the first poll sets the flag too.
 struct StopFlag(Weak<Shared>);
 
 impl Drop for StopFlag {
@@ -270,15 +304,14 @@ impl Drop for StopFlag {
 }
 
 async fn refresh_keys(
-    verifier: Weak<Shared>,
+    stop_flag: StopFlag,
     refresh_interval: Duration,
     retry: Duration,
     on_ready: impl FnOnce() + Send,
 ) {
-    let _stop_flag = StopFlag(verifier.clone());
     let mut on_ready = Some(on_ready);
     loop {
-        let Some(shared) = verifier.upgrade() else {
+        let Some(shared) = stop_flag.0.upgrade() else {
             return;
         };
         let pause = match shared.refresh().await {

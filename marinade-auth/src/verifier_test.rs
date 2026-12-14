@@ -1,5 +1,7 @@
 use std::sync::Arc;
 use std::sync::Mutex;
+use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use axum::Json;
@@ -11,8 +13,10 @@ use jsonwebtoken::EncodingKey;
 use jsonwebtoken::Header;
 use jsonwebtoken::encode;
 use jsonwebtoken::jwk::JwkSet;
+use serde_json::Value;
 use serde_json::json;
 use tokio::sync::oneshot;
+use tokio::sync::oneshot::error::TryRecvError;
 use tokio::time::sleep;
 use tokio::time::timeout;
 
@@ -44,6 +48,52 @@ async fn verifier() -> Verifier {
     let jwks: JwkSet = serde_json::from_value(jwks()).unwrap();
     verifier.shared.set_keys(&jwks).await.unwrap();
     verifier
+}
+
+/// A JWK set server that counts its fetches, and answers each one after `delay` with
+/// the value in `served`.
+struct CountedJwks {
+    url: String,
+    served: Arc<Mutex<Value>>,
+    fetches: Arc<AtomicUsize>,
+}
+
+impl CountedJwks {
+    async fn serve(jwk_set: Value, delay: Duration) -> Self {
+        let served = Arc::new(Mutex::new(jwk_set));
+        let fetches = Arc::new(AtomicUsize::new(0));
+        let handler = {
+            let served = served.clone();
+            let fetches = fetches.clone();
+            move || async move {
+                fetches.fetch_add(1, Ordering::SeqCst);
+                sleep(delay).await;
+                Json(served.lock().unwrap().clone())
+            }
+        };
+        let url = serve(Router::new().route(JWKS_PATH, get(handler))).await;
+        Self {
+            url,
+            served,
+            fetches,
+        }
+    }
+
+    fn fetches(&self) -> usize {
+        self.fetches.load(Ordering::SeqCst)
+    }
+
+    /// Waits until the server got `more` fetches after this call.
+    async fn wait_for_fetches(&self, more: usize) {
+        let target = self.fetches() + more;
+        timeout(WAIT, async {
+            while self.fetches() < target {
+                sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .unwrap();
+    }
 }
 
 /// A token from the auth service -> the wallet address in `sub`.
@@ -306,6 +356,123 @@ async fn refresh_drops_a_retired_key() {
     })
     .await
     .unwrap();
+}
+
+/// A JWK set with two keys that the crate cannot use, and one good key -> the good key
+/// loads.
+#[tokio::test]
+async fn skips_a_jwk_that_it_cannot_use() {
+    let mut jwk_set = jwks();
+    let keys = jwk_set["keys"].as_array_mut().unwrap();
+    keys.insert(0, json!({ "kty": "PQC", "kid": "unknown-kty" }));
+    keys.insert(
+        0,
+        json!({ "kty": "OKP", "crv": "X25519", "x": "AAAA", "kid": "x25519" }),
+    );
+    let url =
+        serve(Router::new().route(JWKS_PATH, get(move || async move { Json(jwk_set) }))).await;
+    let verifier = Verifier::new(config(&url)).unwrap();
+
+    assert_eq!(
+        verifier.verify(&valid_token()).await.as_deref(),
+        Some(WALLET)
+    );
+}
+
+/// The issuer serves an empty JWK set -> `on_ready` does not run. Then the issuer serves
+/// a key -> `on_ready` runs.
+#[tokio::test]
+async fn an_empty_jwk_set_is_a_failed_fetch() {
+    let issuer = CountedJwks::serve(json!({ "keys": [] }), Duration::ZERO).await;
+    let (ready, mut is_ready) = oneshot::channel();
+    let (verifier, _refresh) = Verifier::spawn(fast_config(&issuer.url), move || {
+        let _ = ready.send(());
+    })
+    .unwrap();
+
+    issuer.wait_for_fetches(2).await;
+    assert_eq!(is_ready.try_recv(), Err(TryRecvError::Empty));
+
+    *issuer.served.lock().unwrap() = jwks();
+    timeout(WAIT, is_ready).await.unwrap().unwrap();
+    assert_eq!(
+        verifier.verify(&valid_token()).await.as_deref(),
+        Some(WALLET)
+    );
+}
+
+/// The issuer serves an empty JWK set after a good one -> the last keys stay.
+#[tokio::test]
+async fn an_empty_jwk_set_keeps_the_last_keys() {
+    let issuer = CountedJwks::serve(jwks(), Duration::ZERO).await;
+    let (ready, is_ready) = oneshot::channel();
+    let (verifier, _refresh) = Verifier::spawn(fast_config(&issuer.url), move || {
+        let _ = ready.send(());
+    })
+    .unwrap();
+    timeout(WAIT, is_ready).await.unwrap().unwrap();
+
+    *issuer.served.lock().unwrap() = json!({ "keys": [] });
+    issuer.wait_for_fetches(2).await;
+
+    assert_eq!(
+        verifier.verify(&valid_token()).await.as_deref(),
+        Some(WALLET)
+    );
+}
+
+/// Two tokens with a new `kid` at the same time -> one fetch, and both pass.
+#[tokio::test]
+async fn tokens_with_a_new_kid_share_one_fetch() {
+    let issuer = CountedJwks::serve(jwks(), Duration::from_millis(100)).await;
+    let verifier = Verifier::new(config(&issuer.url)).unwrap();
+    let token = valid_token();
+
+    let (first, second) = tokio::join!(verifier.verify(&token), verifier.verify(&token));
+
+    assert_eq!(first.as_deref(), Some(WALLET));
+    assert_eq!(second.as_deref(), Some(WALLET));
+    assert_eq!(issuer.fetches(), 1);
+}
+
+/// The caller that started a fetch goes away -> the fetch completes, and the next token
+/// with that `kid` passes with no second fetch.
+#[tokio::test]
+async fn a_caller_that_goes_away_does_not_stop_the_fetch() {
+    let issuer = CountedJwks::serve(jwks(), Duration::from_millis(100)).await;
+    let verifier = Verifier::new(config(&issuer.url)).unwrap();
+    let token = valid_token();
+
+    let gone = timeout(Duration::from_millis(20), verifier.verify(&token)).await;
+    assert!(gone.is_err());
+
+    assert_eq!(verifier.verify(&token).await.as_deref(), Some(WALLET));
+    assert_eq!(issuer.fetches(), 1);
+}
+
+/// A failed fetch for a new `kid` -> no second fetch before `min_refetch`.
+#[tokio::test]
+async fn a_failed_fetch_for_a_new_kid_waits_for_min_refetch() {
+    let issuer = CountedJwks::serve(json!({ "keys": [] }), Duration::ZERO).await;
+    let verifier = Verifier::new(config(&issuer.url)).unwrap();
+    let token = valid_token();
+
+    assert_eq!(verifier.verify(&token).await, None);
+    assert_eq!(verifier.verify(&token).await, None);
+
+    assert_eq!(issuer.fetches(), 1);
+}
+
+/// `abort` before the first poll of the refresh task -> every token fails.
+#[tokio::test]
+async fn refuses_every_token_after_an_abort_before_the_first_poll() {
+    let url = serve(Router::new().route(JWKS_PATH, get(|| async { Json(jwks()) }))).await;
+    let (verifier, refresh) = Verifier::spawn(config(&url), || ()).unwrap();
+
+    refresh.abort();
+    assert!(refresh.await.unwrap_err().is_cancelled());
+
+    assert_eq!(verifier.verify(&valid_token()).await, None);
 }
 
 /// The refresh task ends while the verifier is alive -> every token fails.
