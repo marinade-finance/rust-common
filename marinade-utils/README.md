@@ -1,8 +1,9 @@
 # marinade-utils
 
 Marinade's common-common crate: basis-point arithmetic (`bps`, `apply_bps`),
-JSON file IO behind the `json` feature, and secret redaction behind the
-`redact` feature.
+JSON file IO behind the `json` feature, secret redaction behind the `redact`
+feature, and chrono-compatible timestamp formatting behind the `timefmt`
+feature.
 
 With nothing turned on it has zero dependencies and names no Solana type, on
 purpose: any repo can take it whatever Solana major, or none, it's pinned to.
@@ -21,6 +22,12 @@ instead of half-written.
 `RedactedError` wraps a `String` and redacts it only when serialized — its
 `Debug` and its inner string are still the raw text, so logging one still logs
 the secret.
+
+`timefmt` adds `jiff` 0.2 and `serde`, and gives you `serialize_utc`,
+`serialize_opt_utc` and `format_utc_offset`. They write a `jiff::Timestamp`
+with 0, 3, 6 or 9 fraction digits, as chrono wrote a `DateTime<Utc>`, where
+jiff alone trims the trailing zeros. The match holds for years 0000 to 9999. A service moving off chrono keeps its wire
+bytes with `#[serde(serialize_with = "marinade_utils::timefmt::serialize_utc")]`.
 
 ```toml
 [dependencies]

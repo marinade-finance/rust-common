@@ -17,7 +17,7 @@ a Solana crate from the other band.
 
 | crate | what it is | dependencies |
 |---|---|---|
-| [`marinade-utils`](marinade-utils) | the common-common crate: `bps` and `apply_bps`, `json_file` behind the `json` feature, `redact` behind the `redact` feature | none required, and no Solana type at any version |
+| [`marinade-utils`](marinade-utils) | the common-common crate: `bps` and `apply_bps`, `json_file` behind the `json` feature, `redact` behind the `redact` feature, `timefmt` behind the `timefmt` feature | none required, and no Solana type at any version |
 | [`marinade-solana-utils`](marinade-solana-utils) | band-independent Solana domain knowledge: `stake_offset`, the rent-exempt reserve, the minimum delegation | none — every value is a plain integer |
 | [`marinade-service`](marinade-service) | process lifecycle: panic hook, `shutdown_signal`, `try_join_spawned!`, plus health and operator-token auth behind features | tokio, tracing |
 | [`marinade-apm`](marinade-apm) | telemetry: the tracing registry, OTLP span export, the flush guard and the panic-path flush | the opentelemetry 0.32 stack, with reqwest and rustls under it |
@@ -46,6 +46,7 @@ not a feature.
 |---|---|---|---|
 | `marinade-utils` | `json` | serde, serde_json, thiserror | `json_file::{read_from_json_file, write_to_json_file}` |
 | `marinade-utils` | `redact` | regex, serde | `redact::{redact, RedactedError}` |
+| `marinade-utils` | `timefmt` | jiff 0.2, serde | `timefmt::{serialize_utc, serialize_opt_utc, format_utc_offset}` |
 | `marinade-service` | `health` | dashmap, serde | `health::{HealthRegistry, HealthHandle, SystemHealth, HealthStatus}` |
 | `marinade-service` | `auth` | jsonwebtoken, serde | `auth::{JwtAuth, Claims, Capability, Read, Write, AuthError}` |
 | `marinade-service` | `axum` | axum, and `auth` | `auth_axum::{Auth, ProvideJwtAuth, AuthRejection}` |

@@ -10,7 +10,7 @@ actually resolves: it reads a version, it does not fetch one. A release here is 
 version bump, a section below, and a commit. Nothing is tagged. CLAUDE.md says
 why.
 
-## 0.9.0 — 2026-11-25
+## 0.10.0 — 2026-12-14
 
 ### Added
 
@@ -20,6 +20,18 @@ why.
   against that set and gives its `sub`. `verify` refuses every token after the
   task stops. Feature `axum`: the `extract::Subject` extractor gives a handler
   the `sub`, and a request without a valid token gets 401.
+
+## 0.9.0 — 2026-12-02
+
+### Added
+
+- `marinade-utils` — feature `timefmt`: `timefmt::serialize_utc`,
+  `serialize_opt_utc` and `format_utc_offset` write a `jiff::Timestamp` byte
+  for byte as chrono wrote a `DateTime<Utc>`, for serde and for `to_rfc3339()`,
+  for years 0000 to 9999.
+  validator-bonds, native-staking and paddling-pool replace their copies by
+  adding `marinade-utils` with feature `timefmt` as a git dependency and
+  swapping the import.
 
 ## 0.8.0 — 2026-11-21
 
