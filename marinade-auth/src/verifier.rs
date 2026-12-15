@@ -100,17 +100,9 @@ struct Claims {
 }
 
 impl Verifier {
-    /// Checks `config`, then spawns the refresh task and returns its handle.
-    ///
-    /// The task fetches the JWK set at once, then every `refresh_interval`, or every
-    /// `timings.retry` after a failed fetch. Each fetch that passes replaces the keys,
-    /// and a failed fetch keeps the last keys. A fetch skips a JWK that has no `kid` or
-    /// that does not parse, and a JWK set with no key left is a failed fetch. `on_ready`
-    /// runs at the first background fetch that passes. Until then the verifier has no keys.
-    ///
-    /// The task ends within one `refresh_interval` after the last clone of the verifier
-    /// drops. If the task ends in any other way, such as `abort` or a panic,
-    /// [`verify`](Self::verify) refuses every token from then on.
+    /// Spawns a task that refetches the JWK set every `refresh_interval`, so that the
+    /// verifier knows a rotated signing key. `on_ready` runs after the first fetch that
+    /// passes.
     ///
     /// Returns an error outside a Tokio runtime.
     pub fn spawn(
