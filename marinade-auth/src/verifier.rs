@@ -81,7 +81,7 @@ struct Shared {
     validation: Validation,
     min_refetch: Duration,
     keys: RwLock<Keys>,
-    /// Held for the length of a fetch that an unknown `kid` starts.
+    /// Held for the length of each fetch, so two fetches never race to set the keys.
     refetch: Mutex<()>,
     refresh_stopped: AtomicBool,
     stop_logged: Once,
@@ -318,7 +318,11 @@ async fn refresh_keys(
         let Some(shared) = stop_flag.0.upgrade() else {
             return;
         };
-        let pause = match shared.refresh().await {
+        let refreshed = {
+            let _one_fetch = shared.refetch.lock().await;
+            shared.refresh().await
+        };
+        let pause = match refreshed {
             Ok(()) => {
                 if let Some(on_ready) = on_ready.take() {
                     on_ready();
