@@ -46,7 +46,7 @@ use crate::test_tokens::valid_token;
 async fn verifier() -> Verifier {
     let verifier = Verifier::new(config(NO_JWKS)).unwrap();
     let jwks: JwkSet = serde_json::from_value(jwks()).unwrap();
-    verifier.shared.set_keys(&jwks).await.unwrap();
+    verifier.state.set_keys(&jwks).await.unwrap();
     verifier
 }
 
