@@ -157,10 +157,14 @@ impl Verifier {
             timings.retry <= config.refresh_interval,
             "timings.retry must not be more than refresh_interval"
         );
-        let client = reqwest::Client::builder()
+        let mut client = reqwest::Client::builder()
             .timeout(timings.fetch_timeout)
-            .redirect(Policy::none())
-            .build()?;
+            .redirect(Policy::none());
+        if is_loopback_http(&jwks_url) {
+            // A proxy would see the JWK set in cleartext and could swap the keys.
+            client = client.no_proxy();
+        }
+        let client = client.build()?;
         let mut validation = Validation::new(Algorithm::EdDSA);
         validation.set_issuer(&[config.issuer]);
         validation.set_audience(&[config.audience]);

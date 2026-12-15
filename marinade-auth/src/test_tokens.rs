@@ -31,7 +31,7 @@ pub const KID: &str = "kPrK_qmxVWaYVA9wwBF6Iuo3vVzz7TxHCTwXBygrS4k";
 pub const OTHER_KEY: &str = "MC4CAQAwBQYDK2VwBCIEILoUUdQ8lfCbI3iJEIlDkuWSKzdL2tzbXkIjIYOHmH5w";
 pub const OTHER_KID: &str = "other";
 pub const ISSUER: &str = "https://auth.example";
-pub const AUDIENCE: &str = "address-book";
+pub const AUDIENCE: &str = "urn:marinade:address-book";
 pub const WALLET: &str = "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU";
 pub const JWKS_PATH: &str = "/.well-known/jwks.json";
 /// Nothing listens here, so a JWK set fetch fails at once.

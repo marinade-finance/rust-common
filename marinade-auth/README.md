@@ -43,7 +43,7 @@ fn router() -> Result<Router> {
         VerifierConfig {
             jwks_url: "https://auth.marinade.finance/.well-known/jwks.json",
             issuer: "https://auth.marinade.finance",
-            audience: "address-book",
+            audience: "urn:marinade:address-book",
             refresh_interval: Duration::from_secs(300),
             timings: VerifierTimings::default(),
         },
