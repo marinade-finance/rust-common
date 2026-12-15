@@ -68,7 +68,7 @@ Call `Verifier::spawn` inside a Tokio runtime.
 - A fetch skips a key that it cannot use. A JWK set with no key left is a
   failed fetch: the last keys stay, and the service does not become ready.
 - If the background task stops, every token fails.
-- `jwks_url` must be `https`. `http` works only for `localhost`.
+- `jwks_url` must be `https`. `http` works only for `localhost` or a loopback IP.
 - `VerifierTimings::default()` allows 60 s of clock skew on `exp`, fetches
   again at most once a minute for an unknown `kid`, stops a fetch after 10 s,
   and retries a failed fetch after 5 s. `retry` must not be more than
