@@ -81,7 +81,7 @@ struct Shared {
     validation: Validation,
     min_refetch: Duration,
     keys: RwLock<Keys>,
-    /// Held for the length of each fetch, so two fetches never race to set the keys.
+    /// Lock for JWK set fetches.
     refetch: Mutex<()>,
     refresh_stopped: AtomicBool,
     stop_logged: Once,
