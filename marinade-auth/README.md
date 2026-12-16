@@ -9,6 +9,9 @@ handler the wallet address of the caller.
 ```toml
 [dependencies]
 marinade-auth = { git = "ssh://git@github.com/marinade-finance/rust-common.git", rev = "<commit>", features = ["axum"] }
+anyhow = "1"
+axum = "0.8"
+tokio = "1"
 ```
 
 ```rust,no_run

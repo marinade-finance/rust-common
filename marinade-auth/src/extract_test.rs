@@ -30,7 +30,8 @@ async fn call(app: &Router, authorization: Option<&str>) -> Response {
         .unwrap()
 }
 
-/// A valid `Bearer` token, with the scheme in any case -> the handler gets `sub`.
+/// A valid `Bearer` token, with the scheme in any case and one or more spaces -> the
+/// handler gets `sub`.
 #[tokio::test]
 async fn gives_the_handler_the_subject() {
     let (verifier, _refresh) = ready_verifier().await;
@@ -38,8 +39,8 @@ async fn gives_the_handler_the_subject() {
         .route("/whoami", get(whoami))
         .with_state(verifier);
 
-    for scheme in ["Bearer", "bearer", "BeArEr"] {
-        let response = call(&app, Some(&format!("{scheme} {}", valid_token()))).await;
+    for scheme in ["Bearer ", "bearer ", "BeArEr ", "Bearer   "] {
+        let response = call(&app, Some(&format!("{scheme}{}", valid_token()))).await;
 
         assert_eq!(response.status(), StatusCode::OK, "{scheme}");
         let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();

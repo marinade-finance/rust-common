@@ -65,7 +65,11 @@ where
             .get(AUTHORIZATION)
             .and_then(|value| value.to_str().ok())
             .and_then(|value| value.split_once(' '))
-            .and_then(|(scheme, token)| scheme.eq_ignore_ascii_case("Bearer").then_some(token))
+            .and_then(|(scheme, token)| {
+                scheme
+                    .eq_ignore_ascii_case("Bearer")
+                    .then_some(token.trim_start())
+            })
             .ok_or(Unauthorized)?;
         Verifier::from_ref(state)
             .verify(token)
