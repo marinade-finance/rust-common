@@ -57,22 +57,19 @@ fn router() -> Result<(Router, JoinHandle<()>)> {
 }
 ```
 
-Call `Verifier::spawn` inside a Tokio runtime. Await `refresh` next to the
-server, for example as a `tokio::select!` arm, and exit when it ends.
+Call `Verifier::spawn` inside a Tokio runtime.
 
 ## What you get
 
 - A valid token is an EdDSA JWT from `issuer`, for `audience`, that is not
   expired. A request without one gets 401.
-- `Verifier::spawn` starts a background task that keeps the keys of the issuer
-  current, and gives back its `JoinHandle`.
+- `Verifier::spawn` starts a task that keeps the keys of the issuer current.
+  If the task stops, every request gets 401. Await its handle and exit when it
+  ends.
 - The second argument runs at the first background fetch that passes. Use it
   to mark the service ready.
 - A fetch skips a key that it cannot use. A JWK set with no key left is a
   failed fetch: the last keys stay, and the service does not become ready.
-- If the background task stops, for example after a panic in the second
-  argument, every request gets 401 and readiness stays up. So treat the end of
-  the task as fatal, and Kubernetes restarts the pod.
 - `jwks_url` must be `https`. `http` works only for `localhost` or a loopback IP.
 - `VerifierTimings::default()` allows 60 s of clock skew on `exp`, fetches
   again at most once a minute for an unknown `kid`, stops a fetch after 10 s,
