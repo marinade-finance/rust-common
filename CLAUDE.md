@@ -7,7 +7,7 @@ maintainer works under and the traps that have already bitten.
 
 ## Layout
 
-Ten `marinade-*` crates in one workspace. **A separation that has to hold gets a
+Eleven `marinade-*` crates in one workspace. **A separation that has to hold gets a
 crate, not a feature.** The README states the rule; the argument for it belongs
 here. Cargo unifies features across a dependency graph, so one crate switching a
 feature on switches it on for every consumer in that build and none of them can
@@ -15,7 +15,9 @@ switch it back off. Taking a crate costs its own graph and nothing else, which
 is the only way to hand a consumer a tree it can decline. That is what puts span
 export in `marinade-apm` rather than behind a feature on `marinade-service`:
 `marinade-service` resolves 18 crates, `marinade-apm` resolves 123, and only a
-service that exports spans names it.
+service that exports spans names it. `marinade-auth` is a crate on the same
+rule: it resolves reqwest and rustls, and only a service that checks access
+JWTs names it.
 
 The existing feature gates (`health`/`auth`/`axum`, `json`/`redact`, `rpc`) are
 deliberate and were not revisited — inside one crate, the consumer that enables
@@ -125,7 +127,7 @@ per-crate copy: cargo only reads `license-file` when it packages, and
   thing here: cargo resolves a git dependency by revision and never reads the
   version, so a `rev` is the only thing that pins a build.
 - **A change a consumer would want to know about earns a bump; a typo does not.**
-- **One version for the ten.** `[workspace.package].version` is where it is
+- **One version for the eleven.** `[workspace.package].version` is where it is
   written and every member inherits it with `version.workspace = true`, so the
   set cannot drift apart. A path dependency between members carries no `version`
   of its own — a second copy is a thing to forget, and cargo resolves it by path
