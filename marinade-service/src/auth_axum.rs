@@ -31,11 +31,16 @@
 //!     auth.0.sub
 //! }
 //!
+//! # fn main() -> anyhow::Result<()> {
 //! let secret = std::env::var("ADMIN_JWT_SECRET").ok();
 //! let state = AppState {
-//!     auth: secret.map(|secret| JwtAuth::new(secret.as_bytes())),
+//!     auth: secret
+//!         .map(|secret| JwtAuth::new(secret.as_bytes()))
+//!         .transpose()?,
 //! };
 //! let app: Router = Router::new().route("/whoami", get(whoami)).with_state(state);
+//! # Ok(())
+//! # }
 //! ```
 
 use std::marker::PhantomData;

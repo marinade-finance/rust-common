@@ -5,7 +5,7 @@ const FUTURE: u64 = 4_000_000_000;
 
 #[test]
 fn round_trip_authorizes_matching_scope() {
-    let auth = JwtAuth::new(b"test-secret");
+    let auth = JwtAuth::new(b"test-secret").unwrap();
     let token = auth.mint("ondra", Write::CAP, FUTURE, 3_600).unwrap();
 
     let claims = auth.authorize(&token, Write::CAP).unwrap();
@@ -18,7 +18,7 @@ fn round_trip_authorizes_matching_scope() {
 
 #[test]
 fn rejects_wrong_scope() {
-    let auth = JwtAuth::new(b"test-secret");
+    let auth = JwtAuth::new(b"test-secret").unwrap();
     let token = auth.mint("ondra", "other", FUTURE, 3_600).unwrap();
 
     assert_eq!(
@@ -30,16 +30,17 @@ fn rejects_wrong_scope() {
 #[test]
 fn rejects_wrong_secret() {
     let token = JwtAuth::new(b"secret-a")
+        .unwrap()
         .mint("ondra", Write::CAP, FUTURE, 3_600)
         .unwrap();
-    let other = JwtAuth::new(b"secret-b");
+    let other = JwtAuth::new(b"secret-b").unwrap();
 
     assert_eq!(other.authorize(&token, Write::CAP), Err(AuthError::Invalid));
 }
 
 #[test]
 fn rejects_expired_token() {
-    let auth = JwtAuth::new(b"test-secret");
+    let auth = JwtAuth::new(b"test-secret").unwrap();
     // `iat` at the epoch with a one-second ttl: long expired.
     let token = auth.mint("ondra", Write::CAP, 1, 1).unwrap();
 
@@ -48,7 +49,7 @@ fn rejects_expired_token() {
 
 #[test]
 fn write_token_satisfies_read_requirement() {
-    let auth = JwtAuth::new(b"test-secret");
+    let auth = JwtAuth::new(b"test-secret").unwrap();
     let token = auth.mint("ondra", Write::CAP, FUTURE, 3_600).unwrap();
 
     assert!(auth.authorize(&token, Read::CAP).is_ok());
@@ -56,11 +57,16 @@ fn write_token_satisfies_read_requirement() {
 
 #[test]
 fn read_token_does_not_satisfy_write_requirement() {
-    let auth = JwtAuth::new(b"test-secret");
+    let auth = JwtAuth::new(b"test-secret").unwrap();
     let token = auth.mint("ondra", Read::CAP, FUTURE, 3_600).unwrap();
 
     assert_eq!(
         auth.authorize(&token, Write::CAP),
         Err(AuthError::Forbidden)
     );
+}
+
+#[test]
+fn rejects_an_empty_secret() {
+    assert!(JwtAuth::new(b"").is_err());
 }

@@ -54,7 +54,7 @@ metrics-exporter-prometheus = { version = "0.18", default-features = false, opti
 # rather than `rust_crypto`, because the pure-Rust set pulls `rsa`, whose
 # Marvin-attack advisory has no fixed release, and nothing here signs with RSA.
 # `use_pem` is dropped because the secret arrives as bytes, never as PEM.
-jsonwebtoken = { version = "11", default-features = false, features = [
+jsonwebtoken = { version = "12", default-features = false, features = [
     "aws_lc_rs",
 ], optional = true }
 serde = { version = "1.0", features = ["derive"], optional = true }
