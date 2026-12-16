@@ -22,6 +22,7 @@ use marinade_auth::Subject;
 use marinade_auth::Verifier;
 use marinade_auth::VerifierConfig;
 use marinade_auth::VerifierTimings;
+use tokio::task::JoinHandle;
 
 #[derive(Clone)]
 struct AppState {
@@ -38,8 +39,8 @@ async fn whoami(Subject(wallet): Subject) -> String {
     wallet
 }
 
-fn router() -> Result<Router> {
-    let (verifier, _refresh) = Verifier::spawn(
+fn router() -> Result<(Router, JoinHandle<()>)> {
+    let (verifier, refresh) = Verifier::spawn(
         VerifierConfig {
             jwks_url: "https://auth.marinade.finance/.well-known/jwks.json",
             issuer: "https://auth.marinade.finance",
@@ -49,25 +50,29 @@ fn router() -> Result<Router> {
         },
         || { /* the keys are present: mark the service ready */ },
     )?;
-    Ok(Router::new()
+    let router = Router::new()
         .route("/whoami", get(whoami))
-        .with_state(AppState { verifier }))
+        .with_state(AppState { verifier });
+    Ok((router, refresh))
 }
 ```
 
-Call `Verifier::spawn` inside a Tokio runtime.
+Call `Verifier::spawn` inside a Tokio runtime. Await `refresh` next to the
+server, for example as a `tokio::select!` arm, and exit when it ends.
 
 ## What you get
 
 - A valid token is an EdDSA JWT from `issuer`, for `audience`, that is not
   expired. A request without one gets 401.
 - `Verifier::spawn` starts a background task that keeps the keys of the issuer
-  current. You do not spawn or poll anything.
+  current, and gives back its `JoinHandle`.
 - The second argument runs at the first background fetch that passes. Use it
   to mark the service ready.
 - A fetch skips a key that it cannot use. A JWK set with no key left is a
   failed fetch: the last keys stay, and the service does not become ready.
-- If the background task stops, every token fails.
+- If the background task stops, for example after a panic in the second
+  argument, every request gets 401 and readiness stays up. So treat the end of
+  the task as fatal, and Kubernetes restarts the pod.
 - `jwks_url` must be `https`. `http` works only for `localhost` or a loopback IP.
 - `VerifierTimings::default()` allows 60 s of clock skew on `exp`, fetches
   again at most once a minute for an unknown `kid`, stops a fetch after 10 s,
