@@ -1,12 +1,12 @@
 # rust-common
 
-Marinade Finance's shared Rust crates: one workspace, ten `marinade-*` crates.
+Marinade Finance's shared Rust crates: one workspace, eleven `marinade-*` crates.
 Proprietary, not published, pulled as git dependencies.
 
 Nothing here is new code. Almost every item came from a named call site in a
 Marinade service that at least two repositories kept their own copy of.
-`marinade-bigquery` is the exception, extracted from validator-bonds alone,
-ahead of its second consumer. The reasoning worth keeping lives in the doc
+`marinade-bigquery` and `marinade-auth` are the exceptions, extracted from
+validator-bonds alone and from address-book alone, ahead of a second consumer. The reasoning worth keeping lives in the doc
 comment on the item, so read those before you change a signature.
 
 ## The crates
@@ -21,6 +21,7 @@ a Solana crate from the other band.
 | [`marinade-solana-utils`](marinade-solana-utils) | band-independent Solana domain knowledge: `stake_offset`, the rent-exempt reserve, the minimum delegation | none — every value is a plain integer |
 | [`marinade-service`](marinade-service) | process lifecycle: panic hook, `shutdown_signal`, `try_join_spawned!`, plus health and operator-token auth behind features | tokio, tracing |
 | [`marinade-apm`](marinade-apm) | telemetry: the tracing registry, OTLP span export, the flush guard and the panic-path flush | the opentelemetry 0.32 stack, with reqwest and rustls under it |
+| [`marinade-auth`](marinade-auth) | the access JWT check for a service behind the auth service: `Verifier` checks EdDSA tokens against the issuer's JWK set, a spawned task keeps the set current, and the `Subject` axum extractor is behind `axum` | jsonwebtoken, reqwest with rustls, tokio |
 | [`marinade-db`](marinade-db) | the Postgres seam: `connect_tls` | tokio-postgres, postgres-openssl, openssl |
 | [`marinade-bigquery`](marinade-bigquery) | the BigQuery read seam: `query_all` reads a query to completion, paginated, completion-polled and row-count-verified | gcp-bigquery-client |
 | [`marinade-solana-2x`](marinade-solana-2x) / [`-3x`](marinade-solana-3x) | the band-specific RPC surface: stake-authority filters, and in 3x RPC retry plus call timing and a read-through TTL cache behind the `rpc` feature, a keypair loader behind `keypair`, and spec off-chain messages behind `offchain-message` | solana-rpc-client-api and solana-pubkey of that band; `rpc` adds solana-rpc-client, moka and tokio, `keypair` adds solana-keypair, `offchain-message` adds solana-signature and solana-signer |
@@ -50,6 +51,7 @@ not a feature.
 | `marinade-service` | `auth` | jsonwebtoken, serde | `auth::{JwtAuth, Claims, Capability, Read, Write, AuthError}` |
 | `marinade-service` | `axum` | axum, and `auth` | `auth_axum::{Auth, ProvideJwtAuth, AuthRejection}` |
 | `marinade-service` | `ops` | axum, metrics, metrics-exporter-prometheus, and `health` | `ops::{OpsConfig, ops_router, serve_ops, install_metrics, run_probe}` |
+| `marinade-auth` | `axum` | axum | `extract::{Subject, Unauthorized}` |
 | `marinade-solana-3x` | `rpc` | solana-rpc-client, moka, async-trait, serde_json, solana-account, solana-epoch-info, tokio | `timing::TimedRpcSender`, `cache::RpcCache` |
 | `marinade-solana-3x` | `keypair` | solana-keypair | `keypair::{parse, deserialize}` |
 | `marinade-solana-3x` | `offchain-message` | num_enum, solana-hash, solana-sanitize, solana-sha256-hasher, solana-signature, solana-signer | `offchain_message::{OffchainMessage, VersionInput, MessageFormat}` |
@@ -74,7 +76,7 @@ make fmt         # rustfmt, in place
 
 Three Rust floors, not one, because the dependency trees differ: **1.85** for
 `marinade-utils` and `marinade-solana-utils`, which carry no dependency to raise
-it, **1.89** for the seven in between, and **1.93** for `marinade-litesvm`,
+it, **1.89** for the eight in between, and **1.93** for `marinade-litesvm`,
 whose litesvm tree reaches a crate that needs it. Edition 2024 on its own would
 be 1.85 throughout.
 
@@ -127,6 +129,7 @@ the rest, and nothing in this repository's build can show you what you get:
   also means you cannot move past 0.28 until this crate does.
 - The opentelemetry 0.32 stack, if you take `marinade-apm` — 123 crates,
   reqwest and rustls among them, and that exact opentelemetry generation.
+- jsonwebtoken 12 and reqwest 0.13 with rustls, if you take `marinade-auth`.
 - Both `five8` majors side by side, if you span the bands. That resolves; a
   scratch consumer holding its own lockfile confirmed it, which is the only
   place it can be confirmed.

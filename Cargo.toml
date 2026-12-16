@@ -10,6 +10,9 @@ members = [
     "marinade-service",
     "marinade-apm",
 
+    # The access JWT check for a service behind the auth service.
+    "marinade-auth",
+
     # The outbound data seams.
     "marinade-db",
     "marinade-bigquery",
@@ -26,14 +29,14 @@ members = [
 
 [workspace.package]
 edition = "2024"
-# One version, all ten.
-version = "0.10.0"
+# One version, all eleven.
+version = "0.11.0"
 # This is what the resolved tree needs, not what the code writes. Edition 2024 on
 # its own would be 1.85. There are three floors, and each one was found by
 # compiling on that toolchain rather than by reading a manifest, because
 # dependencies do turn out to need a newer rustc than they declare:
 #
-#   * 1.89, this pin, covers seven of the ten crates;
+#   * 1.89, this pin, covers eight of the eleven crates;
 #   * `marinade-utils` and `marinade-solana-utils` go down to 1.85, the edition
 #     floor, since they have no dependencies to raise it and a consumer on an
 #     older toolchain is why they exist;
