@@ -2650,22 +2650,6 @@ dependencies = [
 
 [[package]]
 name = "jsonwebtoken"
-version = "11.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "881733cbc631fc9e472e24447ce32a64bedf2da498d6d8570b08edc87de71f65"
-dependencies = [
- "aws-lc-rs",
- "base64 0.22.1",
- "getrandom 0.2.17",
- "js-sys",
- "serde",
- "serde_json",
- "signature 2.2.0",
- "zeroize",
-]
-
-[[package]]
-name = "jsonwebtoken"
 version = "12.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f347a975eb5fa8f5c4eadce6c1152c11c326cf32cf839fb64ff12d5cb8f4ce8b"
@@ -2920,7 +2904,7 @@ checksum = "112b39cec0b298b6c1999fee3e31427f74f676e4cb9879ed1a121b43661a4154"
 
 [[package]]
 name = "marinade-apm"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "anyhow",
  "http",
@@ -2937,12 +2921,12 @@ dependencies = [
 
 [[package]]
 name = "marinade-auth"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "anyhow",
  "axum",
  "base64 0.22.1",
- "jsonwebtoken 12.0.0",
+ "jsonwebtoken",
  "reqwest 0.13.4",
  "serde",
  "serde_json",
@@ -2953,7 +2937,7 @@ dependencies = [
 
 [[package]]
 name = "marinade-bigquery"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2966,7 +2950,7 @@ dependencies = [
 
 [[package]]
 name = "marinade-db"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "anyhow",
  "openssl",
@@ -2978,7 +2962,7 @@ dependencies = [
 
 [[package]]
 name = "marinade-litesvm"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "borsh 1.8.0",
  "litesvm",
@@ -2992,12 +2976,12 @@ dependencies = [
 
 [[package]]
 name = "marinade-service"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "anyhow",
  "axum",
  "dashmap",
- "jsonwebtoken 11.0.0",
+ "jsonwebtoken",
  "libc",
  "metrics",
  "metrics-exporter-prometheus",
@@ -3011,7 +2995,7 @@ dependencies = [
 
 [[package]]
 name = "marinade-solana-2x"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "borsh 1.8.0",
  "marinade-solana-utils",
@@ -3023,7 +3007,7 @@ dependencies = [
 
 [[package]]
 name = "marinade-solana-3x"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -3054,11 +3038,11 @@ dependencies = [
 
 [[package]]
 name = "marinade-solana-utils"
-version = "0.10.0"
+version = "0.11.0"
 
 [[package]]
 name = "marinade-test"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "marinade-db",
  "openssl",
@@ -3071,7 +3055,7 @@ dependencies = [
 
 [[package]]
 name = "marinade-utils"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "bincode",
  "jiff",

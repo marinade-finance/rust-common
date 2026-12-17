@@ -8,6 +8,7 @@
 //! extractor that turns a capability into a handler argument, and
 //! `ProvideJwtAuth` is how the router state hands it the verifier.
 
+use anyhow::Context;
 use anyhow::Result;
 use jsonwebtoken::DecodingKey;
 use jsonwebtoken::EncodingKey;
@@ -75,17 +76,18 @@ pub struct JwtAuth {
 }
 
 impl JwtAuth {
-    pub fn new(secret: &[u8]) -> Self {
+    /// An error when `secret` is empty.
+    pub fn new(secret: &[u8]) -> Result<Self> {
         // `Validation::default()` is HS256 with expiry checking.
         let validation = Validation {
             validate_aud: false,
             ..Validation::default()
         };
-        Self {
-            encoding: EncodingKey::from_secret(secret),
-            decoding: DecodingKey::from_secret(secret),
+        Ok(Self {
+            encoding: EncodingKey::from_secret(secret).context("the JWT secret is empty")?,
+            decoding: DecodingKey::from_secret(secret).context("the JWT secret is empty")?,
             validation,
-        }
+        })
     }
 
     /// Mints a signed token for `sub` with `scope`, valid for `ttl_secs` from

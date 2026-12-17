@@ -47,6 +47,7 @@ fn app(auth: Option<JwtAuth>) -> Router {
 
 fn token(scope: &str) -> String {
     JwtAuth::new(SECRET)
+        .unwrap()
         .mint("ondra", scope, FUTURE, 3_600)
         .unwrap()
 }
@@ -69,7 +70,7 @@ async fn call(app: Router, path: &str, bearer: Option<&str>) -> (StatusCode, Str
 
 #[tokio::test]
 async fn a_missing_token_is_401() {
-    let (status, _) = call(app(Some(JwtAuth::new(SECRET))), "/read", None).await;
+    let (status, _) = call(app(Some(JwtAuth::new(SECRET).unwrap())), "/read", None).await;
 
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 }
@@ -77,10 +78,16 @@ async fn a_missing_token_is_401() {
 #[tokio::test]
 async fn a_token_signed_with_another_secret_is_401() {
     let forged = JwtAuth::new(b"not-the-secret")
+        .unwrap()
         .mint("attacker", Write::CAP, FUTURE, 3_600)
         .unwrap();
 
-    let (status, _) = call(app(Some(JwtAuth::new(SECRET))), "/read", Some(&forged)).await;
+    let (status, _) = call(
+        app(Some(JwtAuth::new(SECRET).unwrap())),
+        "/read",
+        Some(&forged),
+    )
+    .await;
 
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 }
@@ -88,10 +95,16 @@ async fn a_token_signed_with_another_secret_is_401() {
 #[tokio::test]
 async fn an_expired_token_is_401() {
     let expired = JwtAuth::new(SECRET)
+        .unwrap()
         .mint("ondra", Write::CAP, 1, 1)
         .unwrap();
 
-    let (status, _) = call(app(Some(JwtAuth::new(SECRET))), "/read", Some(&expired)).await;
+    let (status, _) = call(
+        app(Some(JwtAuth::new(SECRET).unwrap())),
+        "/read",
+        Some(&expired),
+    )
+    .await;
 
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 }
@@ -99,7 +112,7 @@ async fn an_expired_token_is_401() {
 #[tokio::test]
 async fn an_alg_none_token_is_401() {
     let (status, _) = call(
-        app(Some(JwtAuth::new(SECRET))),
+        app(Some(JwtAuth::new(SECRET).unwrap())),
         "/read",
         Some(ALG_NONE_TOKEN),
     )
@@ -118,7 +131,12 @@ async fn a_tampered_payload_is_401() {
     let payload: String = payload.into_iter().collect();
     let tampered = format!("{}.{}.{}", parts[0], payload, parts[2]);
 
-    let (status, _) = call(app(Some(JwtAuth::new(SECRET))), "/read", Some(&tampered)).await;
+    let (status, _) = call(
+        app(Some(JwtAuth::new(SECRET).unwrap())),
+        "/read",
+        Some(&tampered),
+    )
+    .await;
 
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 }
@@ -128,7 +146,7 @@ async fn a_tampered_payload_is_401() {
 async fn a_read_or_write_token_passes_a_read_gate() {
     for scope in [Read::CAP, Write::CAP] {
         let (status, body) = call(
-            app(Some(JwtAuth::new(SECRET))),
+            app(Some(JwtAuth::new(SECRET).unwrap())),
             "/read",
             Some(&token(scope)),
         )
@@ -142,7 +160,7 @@ async fn a_read_or_write_token_passes_a_read_gate() {
 #[tokio::test]
 async fn a_read_token_fails_a_write_gate_with_403() {
     let (status, _) = call(
-        app(Some(JwtAuth::new(SECRET))),
+        app(Some(JwtAuth::new(SECRET).unwrap())),
         "/write",
         Some(&token(Read::CAP)),
     )
@@ -154,7 +172,7 @@ async fn a_read_token_fails_a_write_gate_with_403() {
 #[tokio::test]
 async fn a_write_token_passes_a_write_gate() {
     let (status, body) = call(
-        app(Some(JwtAuth::new(SECRET))),
+        app(Some(JwtAuth::new(SECRET).unwrap())),
         "/write",
         Some(&token(Write::CAP)),
     )

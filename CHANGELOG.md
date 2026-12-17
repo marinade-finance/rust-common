@@ -10,6 +10,15 @@ actually resolves: it reads a version, it does not fetch one. A release here is 
 version bump, a section below, and a commit. Nothing is tagged. CLAUDE.md says
 why.
 
+## 0.11.0 — 2026-12-16
+
+### Changed
+
+- `marinade-service` — feature `auth` moves to jsonwebtoken 12, the major
+  `marinade-auth` uses, so a service that takes both compiles one copy.
+  `JwtAuth::new` now returns `Result` and gives an error for an empty secret.
+  Add `?` at each call.
+
 ## 0.10.0 — 2026-12-14
 
 ### Added
